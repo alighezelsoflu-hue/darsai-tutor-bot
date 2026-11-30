@@ -21,7 +21,7 @@ from typing import Dict, List, Optional
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 
 from modules.courses import COURSES
-from modules.i18n import is_rtl, level_label, local_digits
+from modules.i18n import is_rtl, level_label, local_digits, t
 from modules.input_mode import clear_input_mode
 from modules.math.shared import (
     DIFFICULTIES,
@@ -71,11 +71,15 @@ def formulas(screen: Screen, lines: List[str], copy: bool = False) -> str:
     return "\n".join(prefix + (copyable(line) if copy else line) for line in lines)
 
 
-def topic_name(screen: Screen, topic: str) -> str:
+def topic_label(lang: str, topic: str) -> str:
     try:
-        return screen.t(f"topic.{topic}")
+        return t(lang, f"topic.{topic}")
     except KeyError:
         return topic
+
+
+def topic_name(screen: Screen, topic: str) -> str:
+    return topic_label(screen.lang, topic)
 
 
 def mastery_bar(mastery: float) -> str:
@@ -94,11 +98,15 @@ def owner_line(screen: Screen) -> str:
 
 def where(screen: Screen, level: Optional[str] = None, topic: Optional[str] = None, course: str = "math") -> str:
     """Where the student is, for a screen's first line: "Math · Grades 10–11 › Quadratic equations"."""
-    text = COURSES[course].name(screen.lang)
+    return where_text(screen.lang, level, topic, course)
+
+
+def where_text(lang: str, level: Optional[str] = None, topic: Optional[str] = None, course: str = "math") -> str:
+    text = COURSES[course].name(lang)
     if level:
-        text += " · " + level_label(screen.lang, level)
+        text += " · " + level_label(lang, level)
     if topic:
-        text += " › " + topic_name(screen, topic)
+        text += " › " + topic_label(lang, topic)
     return text
 
 
@@ -310,7 +318,11 @@ async def practice_route(screen: Screen, args: List[str]) -> None:
 
 async def active_question(chat_id: int, user_id: int) -> Optional[Dict]:
     """The question the student is working on in this chat, unless it is more than a day old."""
-    question = await asyncio.to_thread(get_active_question, chat_id, user_id)
+    return current_question(await asyncio.to_thread(get_active_question, chat_id, user_id))
+
+
+def current_question(question: Optional[Dict]) -> Optional[Dict]:
+    """The stored question, unless it is from before the current format or more than a day old."""
     if not question or "steps" not in question:
         return None
     if time.time() - float(question.get("asked_at", 0)) > QUESTION_MAX_AGE_SECONDS:

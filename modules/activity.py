@@ -61,6 +61,19 @@ def mark_active(user_id: int, day: Optional[date] = None, source: Optional[str] 
         _FIRST_SEEN.setdefault(user_id, {"source": source, "at": datetime.now(timezone.utc)})
 
 
+def days_active(user_id: int, since: date) -> Dict[date, int]:
+    """{day: practice answers that day} for every day since `since` (inclusive) the student used the bot."""
+    if db_configured():
+        with connection() as conn, conn.cursor() as cur:
+            cur.execute(
+                "SELECT day, practice_answers FROM darsai_daily_activity WHERE user_id=%s AND day>=%s",
+                (user_id, since),
+            )
+            return {row[0]: int(row[1]) for row in cur.fetchall()}
+    with _LOCK:
+        return {day: row["practice_answers"] for (day, uid), row in _FALLBACK.items() if uid == user_id and day >= since}
+
+
 def add_practice_answer(user_id: int, cur=None) -> None:
     """Count one finished practice question for today (it also makes the student active today).
 

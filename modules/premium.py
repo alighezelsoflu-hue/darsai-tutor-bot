@@ -15,7 +15,7 @@ from modules.db import connection, db_configured
 
 # In the order the buttons show them.
 CHOICES = ("konkur", "msgs", "photo", "plan", "ai")
-SOURCES = ("menu", "limit")
+SOURCES = ("menu", "limit", "app")
 
 # In-memory fallback, used only when DATABASE_URL is not set: {(user_id, choice): {"source", "language", "created_at"}}
 _FALLBACK: Dict[Tuple[int, str], Dict] = {}

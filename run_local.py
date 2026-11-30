@@ -108,7 +108,7 @@ def main() -> None:
     from main import init_databases, setup_bot_commands, setup_bot_descriptions, telegram_app
     from modules.ai import close_http_client, open_http_client
     from modules.alerts import start_alerts, stop_alerts
-    from modules.ui.miniapp import setup_menu_buttons
+    from modules.ui.miniapp import bind as bind_miniapp, setup_menu_buttons
     from modules import metrics
     from modules.db import close_pool, db_configured
 
@@ -119,6 +119,8 @@ def main() -> None:
         await asyncio.to_thread(init_databases)
         await setup_bot_commands()
         await setup_bot_descriptions()
+        # The app's page server runs in another thread: its hand-offs to the chat run on this loop.
+        bind_miniapp(app, asyncio.get_running_loop())
         if os.environ.get("MINIAPP_URL", "off") != "off":
             serve_miniapp_pages()
         await setup_menu_buttons(app.bot)

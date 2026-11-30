@@ -97,14 +97,16 @@ class PostgresTests(TelegramMocks):
             main.init_databases()
         self.assertIn("Database migration 1 applied: baseline: every table as of 2026-11-22", logs.output[0])
         self.assertIn("Database migration 2 applied: Mini App reachability test: darsai_miniapp_ping", logs.output[1])
-        self.assertIn("Database schema version 2.", logs.output[-1])
+        self.assertIn("Database migration 3 applied: Mini App streak: darsai_daily_activity by student", logs.output[2])
+        self.assertIn("Database schema version 3.", logs.output[-1])
         with self.assertLogs("modules.migrations", "INFO") as logs:
             main.init_databases()
         self.assertEqual(len(logs.output), 1, "nothing to apply the second time")
         self.assertEqual(self.tables(), ALL_TABLES)
         self.assertEqual(execute("SELECT COUNT(*) FROM darsai_student"), [(0,)])
         self.assertEqual(execute("SELECT version, name FROM darsai_schema_version ORDER BY version"), [
-            (1, "baseline: every table as of 2026-11-22"), (2, "Mini App reachability test: darsai_miniapp_ping")])
+            (1, "baseline: every table as of 2026-11-22"), (2, "Mini App reachability test: darsai_miniapp_ping"),
+            (3, "Mini App streak: darsai_daily_activity by student")])
 
     def test_production_today_only_records_version_1(self):
         older_database()  # the schema production has now, without darsai_schema_version
@@ -115,7 +117,7 @@ class PostgresTests(TelegramMocks):
         activity.mark_active(3, source="insta")
         before = {table: execute(f"SELECT COUNT(*) FROM {table}") for table in self.tables()}
         main.init_databases()
-        self.assertEqual(migrations.schema_version(), 2)
+        self.assertEqual(migrations.schema_version(), 3)
         self.assertEqual(self.tables() - set(before), {"darsai_schema_version", "darsai_miniapp_ping"})
         self.assertEqual({table: execute(f"SELECT COUNT(*) FROM {table}") for table in before}, before)
         self.assertEqual(student.get_student(2)["setup_done"], False, "still gets the setup questions")
@@ -199,7 +201,8 @@ class PostgresTests(TelegramMocks):
             for thread in threads:
                 thread.join()
         self.assertEqual(errors, [])
-        self.assertEqual(execute("SELECT version FROM darsai_schema_version ORDER BY version"), [(1,), (2,)])
+        self.assertEqual(execute("SELECT version FROM darsai_schema_version ORDER BY version"),
+                         [(version,) for version, _, _ in migrations.MIGRATIONS])
         self.assertEqual(sum("migration 1 applied" in line for line in logs.output), 1)
         self.assertEqual(sum("migration 2 applied" in line for line in logs.output), 1)
 
@@ -213,14 +216,15 @@ class PostgresTests(TelegramMocks):
         def fixed(cur):
             cur.execute("CREATE TABLE darsai_half_done (id INTEGER)")
 
-        with patch.object(migrations, "MIGRATIONS", migrations.MIGRATIONS + [(3, "test", broken)]):
+        latest = migrations.LATEST_VERSION
+        with patch.object(migrations, "MIGRATIONS", migrations.MIGRATIONS + [(latest + 1, "test", broken)]):
             with self.assertRaises(RuntimeError):
                 migrations.migrate()
-        self.assertEqual(migrations.schema_version(), 2)
+        self.assertEqual(migrations.schema_version(), latest)
         self.assertNotIn("darsai_half_done", self.tables())
-        with patch.object(migrations, "MIGRATIONS", migrations.MIGRATIONS + [(3, "test", fixed)]), \
-                patch.object(migrations, "LATEST_VERSION", 3):
-            self.assertEqual(migrations.migrate(), 3)
+        with patch.object(migrations, "MIGRATIONS", migrations.MIGRATIONS + [(latest + 1, "test", fixed)]), \
+                patch.object(migrations, "LATEST_VERSION", latest + 1):
+            self.assertEqual(migrations.migrate(), latest + 1)
         self.assertIn("darsai_half_done", self.tables())
 
     def test_a_migration_waiting_for_a_busy_table_gives_up(self):
@@ -229,7 +233,8 @@ class PostgresTests(TelegramMocks):
         def alter_student(cur):
             cur.execute("ALTER TABLE darsai_student ADD COLUMN darsai_test_column INTEGER")
 
-        added = patch.object(migrations, "MIGRATIONS", migrations.MIGRATIONS + [(3, "test", alter_student)])
+        latest = migrations.LATEST_VERSION
+        added = patch.object(migrations, "MIGRATIONS", migrations.MIGRATIONS + [(latest + 1, "test", alter_student)])
         with connection() as busy, busy.cursor() as cur:
             cur.execute("SELECT COUNT(*) FROM darsai_student")  # a transaction that is still reading the table
             with added, patch.object(config, "MIGRATION_LOCK_TIMEOUT_SECONDS", 1):
@@ -240,19 +245,19 @@ class PostgresTests(TelegramMocks):
         # The timeout was only for the migration's transaction: no pooled connection keeps it.
         for _ in range(3):
             self.assertEqual(execute("SELECT current_setting('lock_timeout')"), [("0",)])
-        self.assertEqual(migrations.schema_version(), 2)
+        self.assertEqual(migrations.schema_version(), latest)
         columns = execute("SELECT column_name FROM information_schema.columns WHERE table_name = 'darsai_student'")
         self.assertNotIn(("darsai_test_column",), columns)
         # Once the table is free, the next start applies it.
-        with added, patch.object(migrations, "LATEST_VERSION", 3):
-            self.assertEqual(migrations.migrate(), 3)
+        with added, patch.object(migrations, "LATEST_VERSION", latest + 1):
+            self.assertEqual(migrations.migrate(), latest + 1)
 
     def test_a_newer_database_is_a_warning(self):
         main.init_databases()
         execute("INSERT INTO darsai_schema_version (version, name) VALUES (99, 'from a newer deploy')")
         with self.assertLogs("modules.migrations", "WARNING") as logs:
             self.assertEqual(migrations.migrate(), 99)
-        self.assertIn("newer than this code knows (2)", logs.output[0])
+        self.assertIn("newer than this code knows (3)", logs.output[0])
 
     # ---------------------------------------------------------------- storage
 
@@ -320,11 +325,12 @@ class PostgresTests(TelegramMocks):
         self.assertEqual(premium.set_choice(8, "konkur", True, "menu", "fa"), ["konkur", "msgs"])
         self.assertEqual(premium.set_choice(9, "plan", True, "menu", "en"), ["plan"])
         self.assertEqual(premium.set_choice(9, "plan", False, "menu", "en"), [])
+        self.assertEqual(premium.set_choice(13, "ai", True, "app", "en"), ["ai"])  # picked in the Mini App
         self.assertEqual(premium.waitlist_summary(exclude=[]), {
-            "students": 2, "sources": {"menu": 1, "limit": 1},
-            "choices": {"konkur": 1, "msgs": 1, "photo": 1, "plan": 0, "ai": 0},
+            "students": 3, "sources": {"menu": 1, "limit": 1, "app": 1},
+            "choices": {"konkur": 1, "msgs": 1, "photo": 1, "plan": 0, "ai": 1},
         })
-        self.assertEqual(premium.waitlist_summary(exclude=[7])["students"], 1)
+        self.assertEqual(premium.waitlist_summary(exclude=[7])["students"], 2)
 
         notify.add_notice(10, "physics", "en")
         notify.add_notice(10, "physics", "fa")  # again: nothing changes
@@ -340,7 +346,23 @@ class PostgresTests(TelegramMocks):
             "students": 2, "courses": {"physics": 2, "chemistry": 0, "biology": 0, "ai": 0, "astronomy": 0, "konkur": 1},
         })
         self.assertEqual(notify.notice_summary()["courses"]["biology"], 1)
+        self.assertEqual(notify.wanted(10), {"physics", "konkur", "astrology"})
+        self.assertEqual(notify.wanted(404), set())
         self.assertEqual(execute("SELECT COUNT(*) FROM darsai_course_notify WHERE course='astrology'"), [(2,)])
+
+    def test_one_student_s_days_for_the_streak(self):
+        main.init_databases()
+        today = activity.utc_today()
+        activity.mark_active(5, today - timedelta(days=3))
+        activity.mark_active(5, today - timedelta(days=1))
+        activity.mark_active(5, today)
+        activity.mark_active(6, today)
+        shared.record_answer(5, "high_school", "algebra", "easy", "first_try")
+        shared.record_answer(5, "high_school", "algebra", "easy", "first_try")
+        self.assertEqual(activity.days_active(5, today - timedelta(days=2)), {today - timedelta(days=1): 0, today: 2})
+        self.assertEqual(activity.days_active(7, today - timedelta(days=30)), {})
+        indexes = execute("SELECT indexdef FROM pg_indexes WHERE indexname = 'idx_darsai_daily_activity_user'")
+        self.assertIn("(user_id, day)", indexes[0][0])
 
     def test_stats_numbers_leave_out_admins(self):
         main.init_databases()

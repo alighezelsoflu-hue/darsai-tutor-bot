@@ -1,0 +1,255 @@
+"""What the Mini App's tabs show, and the changes they make (modules/webapp.py turns these into /api routes).
+
+Everything the page shows comes from here as finished text in the student's language (local digits included),
+except the page's own words (the app.* texts, sent with the page). One request when the app opens (me_payload)
+gives all five tabs: 🏠 Today, 📚 Courses, 🎯 Konkur, 📊 Progress and 👤 Profile. Each change answers with the
+same payload, so the page always shows what is saved.
+
+The app shares everything with the chat: settings (student.py), progress (shared.py), the active practice
+question (keyed (chat_id, user_id); the app's chat is the private one, chat_id = user_id), Premium picks and
+🔔 Notify me. Nothing here stores anything new.
+
+All functions are blocking. Call them with asyncio.to_thread.
+"""
+
+from datetime import date, timedelta
+from typing import Dict, Iterable, List, Optional
+
+from config import BOT_NAME, FREE_DAILY_AI_LIMIT
+from modules import notify, premium
+from modules.activity import days_active, utc_today
+from modules.courses import COURSES, COMING_SOON
+from modules.i18n import LANGUAGE_NAMES, UI_LANGUAGES, detect_language, is_rtl, level_label, local_digits, t
+from modules.math.shared import get_active_question, get_mastery, get_user_level, normalize_level, set_user_level
+from modules.math.topics import LEVEL_ORDER, TOPIC_LEVEL, topics_for_level
+from modules.student import get_student, set_language
+from modules.ui.courses import continue_plan
+from modules.ui.practice import current_question, topic_label, where_text
+from modules.ui.privacy import policy_body
+
+# Practice answers a day for 🏠 Today's goal.
+DAILY_GOAL = 5
+# How far back the 🔥 streak looks (a longer streak shows this many days).
+STREAK_LOOKBACK_DAYS = 400
+# The first day of the week (date.weekday(): Monday 0 … Sunday 6). Persian weeks start on Saturday.
+WEEK_STARTS = {"fa": 5}
+DEFAULT_WEEK_START = 0
+# What the app's tool buttons open in the chat, in order (ui/miniapp.HANDOFFS has the screens).
+TOOLS = (("tutor", "btn.tutor"), ("solve", "btn.solve"), ("plot", "btn.plot"))
+
+
+class BadChange(ValueError):
+    """A change the app may not make (an unknown setting, course or pick)."""
+
+
+# ------------------------------------------------------------
+# Who and which language
+# ------------------------------------------------------------
+
+def language_of(user_id: int, telegram_language: Optional[str], student: Optional[Dict] = None) -> str:
+    """The language the student chose in the bot, else a guess from Telegram's language code."""
+    saved = (student or get_student(user_id))["language"]
+    return saved if saved in UI_LANGUAGES else detect_language(telegram_language)
+
+
+def level_of(user_id: int, student: Dict) -> str:
+    return normalize_level(student["level"]) if student["level"] else get_user_level(user_id, user_id)
+
+
+# ------------------------------------------------------------
+# 📊 Progress (also GET /api/me/progress, step 1's page)
+# ------------------------------------------------------------
+
+def progress_payload(user_id: int, telegram_language: Optional[str], lang: Optional[str] = None,
+                     level: Optional[str] = None, mastery: Optional[Dict] = None) -> Dict:
+    """Everything the Progress tab shows."""
+    if lang is None or level is None:
+        student = get_student(user_id)
+        lang = lang or language_of(user_id, telegram_language, student)
+        level = level or level_of(user_id, student)
+    mastery = get_mastery(user_id) if mastery is None else mastery
+    sections: List[Dict] = []
+    for section_level in LEVEL_ORDER:
+        topics = []
+        for topic in topics_for_level(section_level):
+            entry = mastery.get((section_level, topic))
+            if entry and entry["correct"] + entry["wrong"]:
+                share = int(round(entry["mastery"] * 100))
+                topics.append({
+                    "name": topic_label(lang, topic),
+                    "percent": share,
+                    "detail": t(lang, "app.topic_detail", percent=local_digits(lang, share),
+                                correct=local_digits(lang, entry["correct"]), wrong=local_digits(lang, entry["wrong"])),
+                })
+            elif section_level == level:
+                topics.append({"name": topic_label(lang, topic), "percent": 0, "detail": t(lang, "app.not_started")})
+        if topics:
+            sections.append({"level": "🎓 " + level_label(lang, section_level), "topics": topics})
+    practised = any(entry["correct"] + entry["wrong"] for entry in mastery.values())
+    suggested = min(topics_for_level(level), key=lambda topic: mastery.get((level, topic), {}).get("mastery", 0.0))
+    return {
+        "lang": lang,
+        "dir": "rtl" if is_rtl(lang) else "ltr",
+        "title": t(lang, "progress.title"),
+        "empty": None if practised else t(lang, "progress.empty"),
+        "sections": sections,
+        "suggest": t(lang, "progress.suggest", topic=topic_label(lang, suggested)),
+    }
+
+
+# ------------------------------------------------------------
+# 🏠 Today
+# ------------------------------------------------------------
+
+def streak(days: Iterable[date], today: date) -> int:
+    """Days in a row the student used DarsAI, up to today (or up to yesterday: today isn't over yet)."""
+    active = set(days)
+    day = today if today in active else today - timedelta(days=1)
+    count = 0
+    while day in active:
+        count += 1
+        day -= timedelta(days=1)
+    return count
+
+
+def week(lang: str, days: Iterable[date], today: date) -> List[Dict]:
+    """This week's days, from the language's first day of the week: which ones the student used DarsAI."""
+    active = set(days)
+    first = today - timedelta(days=(today.weekday() - WEEK_STARTS.get(lang, DEFAULT_WEEK_START)) % 7)
+    labels = t(lang, "app.weekdays").split()
+    return [
+        {"label": labels[i], "active": first + timedelta(days=i) in active,
+         "today": first + timedelta(days=i) == today, "future": first + timedelta(days=i) > today}
+        for i in range(7)
+    ]
+
+
+def today_payload(lang: str, level: str, mastery: Dict, question: Optional[Dict], activity: Dict[date, int],
+                  today: date) -> Dict:
+    days = streak(activity, today)
+    done = activity.get(today, 0)
+    continuing, _, topic = continue_plan(question, mastery, level)
+    return {
+        "streak": t(lang, "app.streak", days=local_digits(lang, days)),
+        "streak_hint": t(lang, "app.streak_hint"),
+        "week": week(lang, activity, today),
+        "goal": {
+            "done": done,
+            "target": DAILY_GOAL,
+            "text": t(lang, "app.goal_done" if done >= DAILY_GOAL else "app.goal",
+                      done=local_digits(lang, done), target=local_digits(lang, DAILY_GOAL)),
+        },
+        "continue": {
+            "label": t(lang, "btn.continue_named" if continuing else "btn.start_named", topic=topic_label(lang, topic)),
+            "where": where_text(lang, TOPIC_LEVEL.get(topic, level)),
+        },
+        "tools": [{"action": action, "label": t(lang, key)} for action, key in TOOLS],
+    }
+
+
+# ------------------------------------------------------------
+# 📚 Courses, 🎯 Konkur and 👤 Profile
+# ------------------------------------------------------------
+
+def courses_payload(lang: str, notified: Iterable[str]) -> List[Dict]:
+    wanted = set(notified)
+    return [
+        {
+            "id": course.id,
+            "label": f"{course.emoji} {course.name(lang)}",
+            "kind": course.kind,
+            "live": course.live,
+            "soon": "" if course.live else t(lang, f"soon.{course.id}"),
+            "notified": course.id in wanted,
+        }
+        for course in COURSES.values()
+    ]
+
+
+def premium_payload(lang: str, picks: List[str]) -> Dict:
+    features = "\n".join(t(lang, f"premium.feature.{name}") for name in ("messages", "photo", "guide", "report"))
+    if FREE_DAILY_AI_LIMIT > 0:
+        free = t(lang, "premium.free_now", limit=local_digits(lang, FREE_DAILY_AI_LIMIT))
+    else:
+        free = t(lang, "premium.free_now_unlimited")
+    return {
+        "title": t(lang, "premium.title", bot=BOT_NAME),
+        "text": t(lang, "premium.intro") + "\n" + features + "\n\n" + free,
+        "question": t(lang, "premium.question"),
+        "choices": [{"id": choice, "label": t(lang, f"premium.choice.{choice}"), "picked": choice in picks}
+                    for choice in premium.CHOICES],
+        "thanks": t(lang, "premium.thanks") if picks else "",
+    }
+
+
+def profile_payload(lang: str, level: str, picks: List[str]) -> Dict:
+    return {
+        "level": level,
+        "levels": [{"id": option, "label": level_label(lang, option)} for option in LEVEL_ORDER],
+        "language": lang,
+        "languages": [{"id": code, "label": LANGUAGE_NAMES[code]} for code in UI_LANGUAGES],
+        "premium": premium_payload(lang, picks),
+        "privacy": policy_body(lang),
+        "delete_confirm": t(lang, "delete.confirm"),
+    }
+
+
+def labels(lang: str) -> Dict[str, str]:
+    """The bot's own words the page uses (its other words are the app.* texts)."""
+    keys = {"notify": "btn.notify", "soon_ask": "soon.ask", "soon_saved": "soon.saved", "privacy": "btn.privacy",
+            "delete": "btn.delete_data", "delete_yes": "btn.delete_yes", "cancel": "btn.cancel",
+            "premium": "btn.premium", "language": "btn.language", "level": "btn.level"}
+    return {name: t(lang, key) for name, key in keys.items()}
+
+
+# ------------------------------------------------------------
+# Everything at once (GET /api/me)
+# ------------------------------------------------------------
+
+def me_payload(user_id: int, telegram_language: Optional[str]) -> Dict:
+    """All five tabs."""
+    student = get_student(user_id)
+    lang = language_of(user_id, telegram_language, student)
+    level = level_of(user_id, student)
+    mastery = get_mastery(user_id)
+    question = current_question(get_active_question(user_id, user_id))
+    today = utc_today()
+    activity = days_active(user_id, today - timedelta(days=STREAK_LOOKBACK_DAYS))
+    picks = premium.get_choices(user_id)
+    return {
+        "lang": lang,
+        "bot": BOT_NAME,
+        "labels": labels(lang),
+        "today": today_payload(lang, level, mastery, question, activity, today),
+        "courses": courses_payload(lang, notify.wanted(user_id)),
+        "progress": progress_payload(user_id, telegram_language, lang, level, mastery),
+        "profile": profile_payload(lang, level, picks),
+    }
+
+
+# ------------------------------------------------------------
+# Changes (POST /api/me/...)
+# ------------------------------------------------------------
+
+def change_setting(user_id: int, name: str, value: str) -> None:
+    """👤 Profile: language or grade, the same as ⚙️ Settings in the chat."""
+    if name == "language" and value in UI_LANGUAGES:
+        set_language(user_id, value)
+    elif name == "level" and value in LEVEL_ORDER:
+        set_user_level(user_id, user_id, value)
+    else:
+        raise BadChange(f"Unknown setting: {name!r}={value!r}")
+
+
+def change_pick(user_id: int, choice: str, picked: bool, lang: str) -> None:
+    """💎 Premium: add or remove a pick (saved as made in the app)."""
+    if choice not in premium.CHOICES:
+        raise BadChange(f"Unknown Premium choice: {choice!r}")
+    premium.set_choice(user_id, choice, picked, "app", lang)
+
+
+def ask_notice(user_id: int, course: str, lang: str) -> None:
+    """🔔 Notify me for a coming-soon course (🎯 Konkur too)."""
+    if course not in COMING_SOON:
+        raise BadChange(f"Not a coming-soon course: {course!r}")
+    notify.add_notice(user_id, course, lang)

@@ -12,6 +12,7 @@ SENTRY_DSN is set, and the contact line only when PRIVACY_CONTACT is set. When t
 
 import asyncio
 import logging
+from types import SimpleNamespace
 from typing import List, Tuple
 
 from telegram import InlineKeyboardMarkup, Update
@@ -20,6 +21,7 @@ from telegram.ext import ContextTypes
 import config
 from config import BOT_NAME
 from modules import ratelimit, stats
+from modules.i18n import t
 from modules.privacy import delete_student
 
 from . import setup
@@ -46,19 +48,23 @@ def backup_receiver() -> str:
 
 
 def policy_text(screen: Screen) -> str:
-    s = screen
+    return owner_line(screen) + policy_body(screen.lang)
+
+
+def policy_body(lang: str) -> str:
+    """The policy in a language (the chat's 🔒 Privacy and the Mini App's)."""
     parts = [
-        owner_line(s) + s.t("privacy.title", bot=BOT_NAME),
-        s.t("privacy.stored"),
-        s.t("privacy.not_stored"),
-        s.t("privacy.receivers", ai=ai_receivers())
-        + ("\n" + s.t("privacy.backup_ai", ai=ai_receivers(), backup=backup_receiver()) if backup_receiver() else "")
-        + ("\n" + s.t("privacy.sentry") if config.SENTRY_DSN else ""),
-        s.t("privacy.telegram_chat"),
-        s.t("privacy.delete"),
+        t(lang, "privacy.title", bot=BOT_NAME),
+        t(lang, "privacy.stored"),
+        t(lang, "privacy.not_stored"),
+        t(lang, "privacy.receivers", ai=ai_receivers())
+        + ("\n" + t(lang, "privacy.backup_ai", ai=ai_receivers(), backup=backup_receiver()) if backup_receiver() else "")
+        + ("\n" + t(lang, "privacy.sentry") if config.SENTRY_DSN else ""),
+        t(lang, "privacy.telegram_chat"),
+        t(lang, "privacy.delete"),
     ]
     if config.PRIVACY_CONTACT:
-        parts.append(s.t("privacy.contact", contact=config.PRIVACY_CONTACT))
+        parts.append(t(lang, "privacy.contact", contact=config.PRIVACY_CONTACT))
     return "\n\n".join(parts)
 
 
@@ -86,6 +92,12 @@ def forget_in_process(update_context, user_id: int) -> None:
     application = getattr(update_context, "application", None)
     if application is not None:
         application.drop_user_data(user_id)
+
+
+async def delete_from_app(application, user_id: int) -> None:
+    """🗑 Delete my data in the Mini App: the same as in the chat."""
+    await asyncio.to_thread(delete_student, user_id)
+    forget_in_process(SimpleNamespace(application=application), user_id)
 
 
 async def delete_everything(screen: Screen) -> None:

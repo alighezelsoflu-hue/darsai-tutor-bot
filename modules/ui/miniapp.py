@@ -1,34 +1,40 @@
-"""📚 The Mini App in the chat. Step 1 (the reachability test) is for testers only: the admins (ADMIN_USER_IDS) and
-MINIAPP_TESTER_IDS. Everyone else keeps the default menu button and gets no reply to /app.
+"""📚 The Mini App in the chat. While MINIAPP_FOR_EVERYONE is off, it is for testers only: the admins
+(ADMIN_USER_IDS) and MINIAPP_TESTER_IDS (miniapp.allowed). Everyone else keeps the default menu button and gets no
+reply to /app.
 
-- setup_menu_buttons(): at startup, each tester's chat gets a "📚 DarsAI" menu button next to the message box
-  that opens MINIAPP_URL (setChatMenuButton per chat). A tester who never started the bot is only logged.
-- /app (testers, private chats): sets the tester's menu button too, and sends 📚 Open the app plus
-  "❌ It didn't open", so an app that never loads is counted as well (route app:x).
+- setup_menu_buttons(): at startup. For everyone: the bot's default menu button opens the app. For testers only:
+  the default menu button is reset (in case it was on before), and each tester's chat gets a "📚 DarsAI" menu
+  button (setChatMenuButton per chat). A tester who never started the bot is only logged.
+- /app: sets the student's menu button too, and sends 📚 Open the app plus "❌ It didn't open", so an app that
+  never loads is counted as well (route app:x).
+- close_for(): someone who opens the app but may not use it (a tester taken out of MINIAPP_TESTER_IDS) gets the
+  default menu button back.
+- handoff(): the app's ▶️ Continue, tools and 📐 Math open in the student's private chat, through the same screens
+  as the buttons (Screen.direct). bind() says which Application sends them and on which event loop it runs
+  (run_local.py serves the app from another thread).
 
-The page and its API are in modules/webapp.py; the measurements in modules/miniapp.py.
+The page and its API are in modules/webapp.py and modules/app_views.py; the measurements in modules/miniapp.py.
 """
 
 import asyncio
 import logging
-from typing import List
+from types import SimpleNamespace
+from typing import List, Optional
 
-from telegram import InlineKeyboardButton, MenuButtonWebApp, Update, WebAppInfo
+from telegram import InlineKeyboardButton, MenuButtonDefault, MenuButtonWebApp, Update, WebAppInfo
 from telegram.constants import ChatType
-from telegram.error import TelegramError
+from telegram.error import BadRequest, Forbidden, TelegramError
 from telegram.ext import ContextTypes
 
 import config
 from modules.i18n import t
-from modules.miniapp import record_failure
+from modules.miniapp import allowed, record_failure
+from modules.miniapp import testers as testers  # re-exported: the ui used to define it
 
+from . import courses, tools
 from .core import Screen, student_language
 
 logger = logging.getLogger(__name__)
-
-
-def testers() -> frozenset:
-    return frozenset(config.ADMIN_USER_IDS) | frozenset(config.MINIAPP_TESTER_IDS)
 
 
 def app_url() -> str:
@@ -52,11 +58,20 @@ async def set_menu_button(bot, user_id: int, lang: str) -> bool:
 
 
 async def setup_menu_buttons(bot) -> List[int]:
-    """At startup: the 📚 menu button for every tester. Returns the testers it was set for."""
+    """At startup: the 📚 menu button for everyone, or for every tester. Returns the testers it was set for."""
     if not app_url():
         if config.MINIAPP_URL:
             logger.warning("MINIAPP_URL must start with https:// (Telegram only opens HTTPS pages); the 📚 button is off.")
         return []
+    try:
+        # The bot's default menu button (chats without their own): the app for everyone, else Telegram's default.
+        everyone = config.MINIAPP_FOR_EVERYONE
+        await bot.set_chat_menu_button(menu_button=menu_button("en") if everyone else MenuButtonDefault())
+        if everyone:
+            logger.info("📚 Mini App at %s: menu button set for everyone (MINIAPP_FOR_EVERYONE).", app_url())
+            return []
+    except TelegramError as error:
+        logger.warning("Could not set the bot's default menu button: %s", error)
     done = []
     for user_id in sorted(testers()):
         lang = await asyncio.to_thread(student_language, user_id, None)
@@ -71,7 +86,7 @@ async def app_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
     message, user, chat = update.effective_message, update.effective_user, update.effective_chat
     if not message or not user or not chat:
         return
-    if user.id not in testers() or chat.type != ChatType.PRIVATE:
+    if not allowed(user.id) or chat.type != ChatType.PRIVATE:
         logger.info("Ignored /app from user id %s in a %s chat (testers only, in a private chat).", user.id, chat.type)
         return
     screen = await Screen.load(update, context)
@@ -89,8 +104,95 @@ async def app_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
 
 async def app_route(screen: Screen, args: List[str]) -> None:
     """app:x: "❌ It didn't open"."""
-    if args[:1] == ["x"] and screen.user_id in testers():
+    if args[:1] == ["x"] and allowed(screen.user_id):
         await asyncio.to_thread(record_failure, screen.user_id)
         await screen.answer(screen.t("toast.app_failed"))
     else:
         await screen.answer(screen.t("toast.expired"))
+
+
+# ------------------------------------------------------------
+# From the app to the chat
+# ------------------------------------------------------------
+
+# What the app may open in the chat, and the screen each one shows there.
+HANDOFFS = {
+    "continue": lambda screen: courses.continue_route(screen, []),
+    "tutor": lambda screen: tools.tutor_route(screen, []),
+    "solve": lambda screen: tools.solve_route(screen, []),
+    "plot": lambda screen: tools.plot_route(screen, []),
+    "math": lambda screen: courses.show_hub(screen, "math"),
+}
+
+_application = None
+_loop: Optional[asyncio.AbstractEventLoop] = None
+
+
+class HandoffFailed(Exception):
+    """The chat couldn't get the screen. code: "chat" (the student hasn't started the bot, or blocked it),
+    "telegram" (anything else), "unavailable" (no bot in this process)."""
+
+    def __init__(self, code: str):
+        super().__init__(code)
+        self.code = code
+
+
+def bind(application, loop: Optional[asyncio.AbstractEventLoop] = None) -> None:
+    """The Application whose bot the app's requests use, and the event loop it runs on (None: the caller's)."""
+    global _application, _loop
+    _application, _loop = application, loop
+
+
+def application():
+    return _application
+
+
+async def on_bot_loop(coroutine):
+    """Run a coroutine that uses the bot on the bot's event loop (run_local.py serves the app from another thread)."""
+    loop = _loop
+    try:
+        current = asyncio.get_running_loop()
+    except RuntimeError:
+        current = None
+    if loop is None or loop is current or loop.is_closed():
+        return await coroutine
+    return await asyncio.wrap_future(asyncio.run_coroutine_threadsafe(coroutine, loop))
+
+
+async def handoff(user_id: int, action: str, lang: str) -> None:
+    """Show one of HANDOFFS in the student's private chat. Raises HandoffFailed."""
+    if _application is None:
+        raise HandoffFailed("unavailable")
+    show = HANDOFFS[action]
+
+    async def run():
+        screen = Screen.direct(SimpleNamespace(bot=_application.bot, application=_application), user_id, lang)
+        try:
+            await show(screen)
+        except (Forbidden, BadRequest) as error:
+            # Blocked, or never started: the bot can't write first ("Chat not found" when it never had an update).
+            if isinstance(error, Forbidden) or "chat not found" in str(error).lower():
+                logger.info("Could not hand %s over to the chat of user %s: %s", action, user_id, error)
+                raise HandoffFailed("chat")
+            logger.warning("Could not hand %s over to the chat of user %s: %s", action, user_id, error)
+            raise HandoffFailed("telegram")
+        except TelegramError as error:
+            logger.warning("Could not hand %s over to the chat of user %s: %s", action, user_id, error)
+            raise HandoffFailed("telegram")
+
+    await on_bot_loop(run())
+
+
+async def close_for(user_id: int) -> None:
+    """Give the default menu button back to someone who may not use the app. A failure is only logged."""
+    if _application is None:
+        return
+
+    async def run():
+        try:
+            await _application.bot.set_chat_menu_button(chat_id=user_id, menu_button=MenuButtonDefault())
+            logger.info("Removed the 📚 menu button of user %s (not a Mini App tester).", user_id)
+        except TelegramError as error:
+            logger.warning("Could not remove the 📚 menu button of user %s: %s", user_id, error)
+
+    await on_bot_loop(run())

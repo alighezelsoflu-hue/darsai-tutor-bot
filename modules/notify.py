@@ -8,7 +8,7 @@ All functions are blocking. Call them with asyncio.to_thread.
 
 import threading
 import time
-from typing import Dict, Iterable, Tuple
+from typing import Dict, Iterable, Set, Tuple
 
 from modules.courses import COMING_SOON
 from modules.db import connection, db_configured
@@ -25,6 +25,16 @@ def wants_notice(user_id: int, course: str) -> bool:
             return cur.fetchone() is not None
     with _LOCK:
         return (user_id, course) in _FALLBACK
+
+
+def wanted(user_id: int) -> Set[str]:
+    """Every course the student asked to hear about."""
+    if db_configured():
+        with connection() as conn, conn.cursor() as cur:
+            cur.execute("SELECT course FROM darsai_course_notify WHERE user_id=%s", (user_id,))
+            return {row[0] for row in cur.fetchall()}
+    with _LOCK:
+        return {course for (uid, course) in _FALLBACK if uid == user_id}
 
 
 def add_notice(user_id: int, course: str, language: str) -> None:

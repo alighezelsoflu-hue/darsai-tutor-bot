@@ -161,3 +161,26 @@ baseline's ~200/s because of step 8: the tutor's 4 call slots queue the 300 ques
 is busy"), not because of the limit; with `AI_MAX_CONCURRENT_CALLS=300` the same run does 190/s, still with
 nothing refused. Each simulated student's 20 updates include that queue, so they take longer
 than 10 s. Real students would hit the limit by tapping or sending very fast, which this script doesn't do.
+
+## Mini App step 2 (the app frame), 2026-11-24
+
+Branch `app-2-frame` on develop `d4a74c1`, the same laptop. The chat's code changed only a little (▶️ Continue's
+rules split out for the app, `Screen.direct`, the activity tracker's `mark_seen`), so the normal load ran on develop
+and this branch side by side (four runs at once, PostgreSQL on separate test databases; CPU from `/usr/bin/time -l`).
+
+| | develop, in memory | Step 2, in memory | develop, PostgreSQL | Step 2, PostgreSQL |
+|---|---|---|---|---|
+| 4,000 updates in | 190 s (21/s) | 189 s (21/s) | 192 s (21/s) | 191 s (21/s) |
+| Errors | 0 | 0 | 1 (the "AI capacity" alert) | 1 (the same) |
+| CPU (user + system) | 23.3 s (~5.8 ms per update) | 22.9 s (~5.7 ms per update) | 33.6 s (~8.4 ms per update) | 33.4 s (~8.4 ms per update) |
+| Memory, peak resident | 105 MB | 106 MB | 106 MB | 102 MB |
+
+Every kind of update made the same database calls as on develop, and took the same time within a few ms.
+
+The app itself, measured on PostgreSQL (local, 300 other students in the tables): `GET /api/me`, everything the
+five tabs show, takes 5.5 ms median (6.8 ms at the 95th percentile) and sends 6.3 KB. It makes 9 database calls
+when it is the student's first open of the day and they never chose a level (7 when they have one: the student,
+mastery, the active question, the activity days, Premium picks, 🔔 Notify me, and today's activity row, written
+once a day). A change (`POST /api/me/notify`) is the same plus its write: 5.8 ms, 10 calls. On Render with Neon
+each call adds a network round trip, so these calls are the cost to watch; fewer calls per request (one
+connection for all of them) is the cheap speed-up, as for the chat.

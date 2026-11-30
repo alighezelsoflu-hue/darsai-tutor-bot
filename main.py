@@ -25,7 +25,7 @@ from modules.privacy import drop_kept_usage
 from modules.stats import register_stats_handlers
 from modules.ui.core import Screen
 from modules.ui.home import home_view
-from modules.ui.miniapp import setup_menu_buttons
+from modules.ui.miniapp import bind as bind_miniapp, setup_menu_buttons
 from modules.ui.router import register_fallback_handlers, register_ui_handlers
 from modules.webapp import router as webapp_router
 
@@ -153,6 +153,7 @@ def register_handlers() -> None:
 
 
 register_handlers()
+bind_miniapp(telegram_app)  # the bot the Mini App's hand-offs use (lifespan adds its event loop)
 
 
 def init_databases() -> None:
@@ -172,7 +173,8 @@ async def lifespan(app: FastAPI):
     await telegram_app.start()
     await setup_bot_commands()
     await setup_bot_descriptions()
-    await setup_menu_buttons(telegram_app.bot)  # 📚 Mini App, testers only
+    bind_miniapp(telegram_app, asyncio.get_running_loop())
+    await setup_menu_buttons(telegram_app.bot)  # 📚 Mini App: testers, or everyone with MINIAPP_FOR_EVERYONE
     await telegram_app.bot.set_webhook(
         url=FULL_WEBHOOK_URL,
         allowed_updates=Update.ALL_TYPES,

@@ -319,7 +319,7 @@ class StatsTests(TelegramMocks):
         self.assertEqual(after("🧑‍🏫 Tutor messages"), "Today: 4 · Last 7 days: 4 · All time: 4")
         self.assertIn("⏳ Hit the daily limit today: 1 student (limit 3)", lines)
         self.assertIn("💎 Premium waitlist: 2 students", lines)
-        self.assertIn("From 💎 Premium: 1 · From the limit message: 1", lines, "student 8 first picked on the limit message")
+        self.assertIn("From 💎 Premium: 1 · From the limit message: 1 · From the app: 0", lines, "student 8 first picked on the limit message")
         premium.set_choice(7, "ai", True, "menu", "en")
         lines = self.ask().splitlines()
         # Only the tracker (mark_active) records first sightings: students 1 to 4, all today.
