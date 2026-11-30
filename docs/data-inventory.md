@@ -24,9 +24,9 @@ from Europe, so the GDPR may apply. Please check it with someone qualified.
 | `darsai_input_mode` | Chat id, user id, the open tool (tutor, solve, plot), its message ids, the last equation solved (as typed) | Sending typed text to the right tool; 🧑‍🏫 Explain step by step | Until the student leaves the tool (it stops counting after 24 hours) |
 | `darsai_ai_messages` | Chat id, user id, topic, role, the text of each tutor question and answer, time | The tutor remembers the conversation (the newest whole questions and answers per topic that fit `AI_HISTORY_TOKEN_BUDGET` estimated tokens are sent, at most `AI_MAX_HISTORY_MESSAGES`) | Until 🧹 Clear tutor memory, `/newchat` or deletion. Phase 1 step 11 adds: newest 16 per conversation, at most 90 days |
 | `darsai_ai_usage` | User id, UTC day, tutor messages that day | The daily limit; `/stats` | Until deleted. Delete my data keeps **today's** row until the day ends, so deleting can't reset the daily limit (otherwise a student could delete again and again for unlimited tutor messages, at the bot owner's cost). After that day it is removed at the next startup or Delete my data (`privacy.drop_kept_usage`) |
-| `darsai_daily_activity` | UTC day, user id, practice answers that day | `/stats` (active students, practice answers) | Until deleted |
+| `darsai_daily_activity` | UTC day, user id, practice answers that day (a day counts when the student uses the bot or opens the 📚 Mini App) | `/stats` (active students, practice answers); the Mini App's 🔥 streak, week and daily goal | Until deleted |
 | `darsai_first_seen` | User id, start-link source (if any), first time seen | `/stats` (new students per start link) | Until deleted |
-| `darsai_premium_waitlist` | User id, Premium pick, where it was picked, interface language, time | The waitlist; announcing Premium in the student's language | Until the pick is removed or deleted |
+| `darsai_premium_waitlist` | User id, Premium pick, where it was picked (💎 Premium, the limit message or the Mini App), interface language, time | The waitlist; announcing Premium in the student's language | Until the pick is removed or deleted |
 | `darsai_course_notify` | User id, coming-soon course, interface language, time | 🔔 Notify me; announcing the course in the student's language | Until deleted (rows for removed courses, e.g. Astrology, stay until then) |
 | `darsai_math_progress` | Chat id, user id, level, topic, counts (old, production only) | Never read or written since mastery existed; copied into `darsai_mastery` once | Until deleted |
 | `darsai_miniapp_ping` | User id, UTC day, time, whether the 📚 Mini App opened (or the tester tapped "❌ It didn't open"), device type (android, ios, tdesktop, …), whether Telegram's channel worked, load timings in ms (DNS, connection, first byte, page ready, total, API) | The Mini App reachability test (step 1): does the app open for students, and how fast; `/stats` | Until deleted. Testers only in step 1 |
@@ -35,7 +35,8 @@ from Europe, so the GDPR may apply. Please check it with someone qualified.
 Not stored anywhere: names, usernames, phone numbers, photos, Telegram profile data. In groups the bot shows
 "👤 first name" on a student's menu, read from the update and not saved. The Mini App's launch data from
 Telegram also contains the name, username and photo address: only the user id (and the language code) is
-used, and nothing of it is stored or logged.
+used, and nothing of it is stored or logged. The page itself shows the first name ("Hi Sara! 👋") from the launch
+data it already has; it never sends it on its own.
 
 ## Outside the database
 

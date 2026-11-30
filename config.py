@@ -108,6 +108,8 @@ if _miniapp_url.lower() == "off":
 else:
     MINIAPP_URL = _miniapp_url or (f"{WEBHOOK_URL.rstrip('/')}/app" if WEBHOOK_URL else "")
 MINIAPP_AUTH_MAX_AGE_SECONDS = _int_env("MINIAPP_AUTH_MAX_AGE_SECONDS", 3600, minimum=60)
+# Off: the app is for the testers only. On: everyone gets the 📚 menu button and /app.
+MINIAPP_FOR_EVERYONE = _bool_env("MINIAPP_FOR_EVERYONE", False)
 
 # Per-student speed limit (modules/ratelimit.py), admins excepted: at most RATE_LIMIT_ACTIONS actions (chat buttons and
 # messages, the Mini App's changes) in any RATE_LIMIT_WINDOW_SECONDS, and apart from those RATE_LIMIT_API_READS Mini

@@ -10,7 +10,7 @@ from unittest.mock import AsyncMock, patch
 from urllib.parse import urlencode
 
 from fastapi.testclient import TestClient
-from telegram import MenuButtonWebApp
+from telegram import MenuButtonDefault, MenuButtonWebApp
 from telegram.error import BadRequest
 from telegram.ext import ExtBot
 
@@ -84,6 +84,9 @@ class WebTests(TelegramMocks):
     def setUp(self):
         super().setUp()
         self.client = TestClient(main.api)  # no startup: the routes only
+        patcher = patch.object(config, "MINIAPP_FOR_EVERYONE", True)  # who may use the app: test_miniapp_app.py
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def get(self, path, data=None):
         headers = {"Authorization": f"tma {data}"} if data is not None else {}
@@ -112,7 +115,9 @@ class WebTests(TelegramMocks):
             self.assertIsNone(re.search(r"(src|href)\s*=\s*[\"']?(https?:)?//", text), name)
             self.assertNotIn("@import", text, name)
             self.assertNotIn("telegram.org/js", text, name)
-        self.assertLess(len(page.encode()) + len(script.encode()) + len(styles.encode()), 15 * 1024)
+        self.assertLess(len(page.encode()) + len(script.encode()) + len(styles.encode()), 60 * 1024)
+        # Telegram's events come from the frame around the app; anything else could press its main button.
+        self.assertIn("if (event.source !== window.parent) return;", script)
 
     def test_the_api_needs_genuine_launch_data(self):
         for data in (None, "", "user=x", init_data(token="999:OTHER"), init_data(auth_date=time.time() - 7200)):
@@ -200,8 +205,9 @@ class TesterTests(TelegramMocks):
         student.set_language(TESTER, "fa")
         done = run_async(miniapp_ui.setup_menu_buttons(main.telegram_app.bot))
         self.assertEqual(done, [ADMIN, TESTER])
-        calls = {call.kwargs["chat_id"]: call.kwargs["menu_button"] for call in self.set_menu.call_args_list}
-        self.assertEqual(set(calls), {ADMIN, TESTER})
+        calls = {call.kwargs.get("chat_id"): call.kwargs["menu_button"] for call in self.set_menu.call_args_list}
+        self.assertEqual(set(calls), {None, ADMIN, TESTER})
+        self.assertIsInstance(calls[None], MenuButtonDefault, "the bot's default button stays Telegram's")
         self.assertIsInstance(calls[TESTER], MenuButtonWebApp)
         self.assertEqual((calls[TESTER].text, calls[TESTER].web_app.url), ("📚 DarsAI", "https://darsai.example/app"))
 

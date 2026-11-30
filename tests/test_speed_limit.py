@@ -317,6 +317,9 @@ async def probe_write(student=Depends(webapp.api_student("write"))):
 class ApiTests(LimitedTestCase):
     def setUp(self):
         super().setUp()
+        patcher = patch.object(config, "MINIAPP_FOR_EVERYONE", True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
         self.client = TestClient(main.api)  # no startup: the routes only
         self.headers = {"Authorization": f"tma {init_data()}"}
 
@@ -366,7 +369,7 @@ class ApiTests(LimitedTestCase):
 
     def test_the_page_shows_the_slow_text(self):
         script = self.client.get("/app/app.js").text
-        self.assertIn("response.status === 429", script)
+        self.assertIn("status === 429", script)
         self.assertIn('"app.slow"', script)
         self.assertIn("⏳", t("fa", "app.slow"))
 

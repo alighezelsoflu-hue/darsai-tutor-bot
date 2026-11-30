@@ -75,19 +75,26 @@ def start_link_source(update: Update) -> Optional[str]:
 
 async def track_activity(update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Runs before every other handler. Never stops the update, and a failure is only logged."""
-    global _seen_day
     if not isinstance(update, Update) or not counts_as_activity(update):
         return
+    await mark_seen(update.effective_user.id, start_link_source(update))
+
+
+async def mark_seen(user_id: int, source: Optional[str] = None) -> None:
+    """Note that the student used DarsAI today (the tracker, and opening the Mini App), once a day per process.
+
+    A failure is only logged.
+    """
+    global _seen_day
     day = activity.utc_today()
     if day != _seen_day:
         _seen_day = day
         _seen.clear()
-    user_id = update.effective_user.id
     if user_id in _seen:
         # Seen today already, so not new: a start link can't give them a source any more.
         return
     try:
-        await asyncio.to_thread(activity.mark_active, user_id, day, start_link_source(update))
+        await asyncio.to_thread(activity.mark_active, user_id, day, source)
     except Exception as error:
         logger.warning("Could not save today's activity: %s", error)
         return
@@ -288,7 +295,7 @@ def format_stats(stats: Dict) -> str:
         if stats["limit"] > 0 else "⏳ There is no daily tutor limit (FREE_DAILY_AI_LIMIT).",
         "",
         f"💎 Premium waitlist: {_students(waitlist['students'])}",
-        f"From 💎 Premium: {sources['menu']:,} · From the limit message: {sources['limit']:,}",
+        f"From 💎 Premium: {sources['menu']:,} · From the limit message: {sources['limit']:,} · From the app: {sources['app']:,}",
     ]
     lines += [f"{t('en', f'premium.choice.{choice}')}: {count:,}" for choice, count in waitlist["choices"].items()]
     lines += ["", f"🔔 Notify me (coming-soon courses): {_students(stats['notify']['students'])}"]

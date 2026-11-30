@@ -284,6 +284,13 @@ def _miniapp_ping_table(cur) -> None:
     cur.execute("CREATE INDEX IF NOT EXISTS idx_darsai_miniapp_ping_day ON darsai_miniapp_ping (day);")
 
 
+def _activity_by_student(cur) -> None:
+    """The Mini App's 🔥 streak reads one student's days; the primary key (day, user_id) starts with the day."""
+    cur.execute(
+        "CREATE INDEX IF NOT EXISTS idx_darsai_daily_activity_user ON darsai_daily_activity (user_id, day);"
+    )
+
+
 # ------------------------------------------------------------
 # The list
 # ------------------------------------------------------------
@@ -293,6 +300,7 @@ def _miniapp_ping_table(cur) -> None:
 MIGRATIONS: List[Tuple[int, str, Callable]] = [
     (1, "baseline: every table as of 2026-11-22", _baseline),
     (2, "Mini App reachability test: darsai_miniapp_ping", _miniapp_ping_table),
+    (3, "Mini App streak: darsai_daily_activity by student", _activity_by_student),
 ]
 
 LATEST_VERSION = MIGRATIONS[-1][0]

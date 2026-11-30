@@ -132,6 +132,18 @@ class Screen:
         lang = await asyncio.to_thread(student_language, user.id, user.language_code)
         return cls(update, context, lang)
 
+    @classmethod
+    def direct(cls, context, user_id: int, lang: str) -> "Screen":
+        """A screen in the student's private chat with no update to answer (the Mini App's hand-offs to the chat):
+        show() and send() send a new message. context needs .bot (and .application for Delete my data)."""
+        screen = cls.__new__(cls)
+        screen.update, screen.context, screen.lang = None, context, lang
+        screen.user = screen.chat = screen.query = screen.thread_id = None
+        screen.user_id = screen.chat_id = user_id
+        screen.private = True
+        screen._answered = False
+        return screen
+
     def t(self, key: str, **params) -> str:
         return t(self.lang, key, **params)
 
@@ -150,7 +162,7 @@ class Screen:
     async def send(self, text: str, markup=None):
         """Send a new message. Replies to the student's message when there is one."""
         text, entities = with_entities(text)
-        if self.query is None and self.update.effective_message is not None:
+        if self.query is None and self.update is not None and self.update.effective_message is not None:
             return await self.update.effective_message.reply_text(text, reply_markup=markup, entities=entities)
         return await self.context.bot.send_message(
             self.chat_id, text, reply_markup=markup, message_thread_id=self.thread_id, entities=entities
@@ -169,7 +181,7 @@ class Screen:
     async def send_photo(self, photo, caption: str, markup=None):
         """Send a photo. Replies to the student's message when there is one."""
         caption, entities = with_entities(caption)
-        if self.query is None and self.update.effective_message is not None:
+        if self.query is None and self.update is not None and self.update.effective_message is not None:
             return await self.update.effective_message.reply_photo(
                 photo, caption=caption, reply_markup=markup, caption_entities=entities
             )

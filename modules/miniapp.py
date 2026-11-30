@@ -29,6 +29,7 @@ from statistics import median
 from typing import Dict, Iterable, Optional, Tuple
 from urllib.parse import parse_qsl
 
+import config
 from modules.activity import utc_today
 from modules.db import connection, db_configured
 
@@ -50,6 +51,16 @@ _counter = itertools.count(1)
 # ------------------------------------------------------------
 # Telegram's launch data
 # ------------------------------------------------------------
+
+def testers() -> frozenset:
+    """The admins and MINIAPP_TESTER_IDS."""
+    return frozenset(config.ADMIN_USER_IDS) | frozenset(config.MINIAPP_TESTER_IDS)
+
+
+def allowed(user_id: int) -> bool:
+    """Who may use the app: everyone with MINIAPP_FOR_EVERYONE, else the testers."""
+    return config.MINIAPP_FOR_EVERYONE or user_id in testers()
+
 
 def check_init_data(init_data: str, bot_token: str, max_age_seconds: int, now: Optional[float] = None) -> Optional[Dict]:
     """{"user_id", "language_code", "start_param"} when init_data is genuine and fresh, else None."""

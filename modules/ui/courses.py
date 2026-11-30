@@ -161,14 +161,35 @@ async def continue_target(screen: Screen) -> Tuple[bool, Optional[Dict], str]:
     3. else (nothing practised yet, continuing=False) the weakest topic of their level, to ▶️ Start.
     """
     question = await practice.active_question(screen.chat_id, screen.user_id)
-    if question and question.get("topic") in TOPIC_LEVEL:
+    if resumable(question):
         return True, question, question["topic"]
     mastery = await asyncio.to_thread(get_mastery, screen.user_id)
-    for (_, topic), entry in mastery.items():  # most recently practised first
-        if topic in TOPIC_LEVEL and entry["correct"] + entry["wrong"]:
-            return True, None, topic
+    topic = last_practised(mastery)
+    if topic:
+        return True, None, topic
     level = await asyncio.to_thread(get_user_level, screen.chat_id, screen.user_id)
     return False, None, weakest_topic(level, mastery)
+
+
+def continue_plan(question: Optional[Dict], mastery: Dict, level: str) -> Tuple[bool, Optional[Dict], str]:
+    """continue_target's rules with everything already loaded (the Mini App's ▶️ Continue card)."""
+    if resumable(question):
+        return True, question, question["topic"]
+    topic = last_practised(mastery)
+    if topic:
+        return True, None, topic
+    return False, None, weakest_topic(level, mastery)
+
+
+def resumable(question: Optional[Dict]) -> bool:
+    return bool(question) and question.get("topic") in TOPIC_LEVEL
+
+
+def last_practised(mastery: Dict) -> Optional[str]:
+    for (_, topic), entry in mastery.items():  # most recently practised first
+        if topic in TOPIC_LEVEL and entry["correct"] + entry["wrong"]:
+            return topic
+    return None
 
 
 async def continue_route(screen: Screen, args: List[str]) -> None:
