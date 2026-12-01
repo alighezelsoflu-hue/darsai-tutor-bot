@@ -50,7 +50,12 @@ the mockups is a draft.
   time the owner gets every new Persian text of the step in one list.
 - **Telegram's look and controls**: theme colours (`themeParams`), the main button
   (`web_app_setup_main_button`) for a screen's one main action, the back button (`web_app_setup_back_button`) on
-  inner screens, haptic feedback; the page's own buttons stand in when Telegram's channel isn't there.
+  inner screens, haptic feedback. Events come back through `Telegram.WebView.receiveEvent` (Android),
+  `TelegramGameProxy.receiveEvent` (iOS and macOS) or a `message` from the frame (the web version). The page's own
+  ‹ Back link and main-action button stay until the first event comes back (it asks for the theme and the viewport
+  at start), so a client that sends no events (an unofficial one) never leaves the student stuck; one tap never runs
+  an action twice. (Fixed 2026-12-01: on iPhone the back arrow and the main buttons did nothing, because only the
+  Android channel was heard and the page's own buttons were hidden.)
 - **The chat and the app share everything**: settings, mastery, the active practice question (keyed
   `(chat_id, user_id)`, the app's chat being the private one), Premium picks, 🔔 Notify me. Server logic reuses the
   existing modules through `asyncio.to_thread`; no second copy of a rule. The server judges answers; the page
