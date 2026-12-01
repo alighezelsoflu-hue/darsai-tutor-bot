@@ -27,7 +27,9 @@ the mockups is a draft.
 | 1 | Reachability test: a read-only 📊 Progress page for testers, with load timings | Live (2026-11-23) |
 | 2 | The app frame (five tabs), 🏠 Today, 👤 Profile | Live for testers (2026-12-01) |
 | 3 | The 📐 Math room, 📘 Learn and ✍️ Practice in the app | Live for testers (PR #13, 2026-12-01) |
-| 4 | 🧑‍🏫 Ask the tutor, 🧮 Solve, 📈 Plot and the toolbox in the app; no hand-offs remain | Built 2026-12-01 on `app-4-tools`; the owner's test next |
+| 4 | 🧑‍🏫 Ask the tutor, 🧮 Solve, 📈 Plot and the toolbox in the app; no hand-offs remain | Live for testers (PR #14; iPhone back fix PR #15) |
+| A | The night-sky look (option 2 of the visual style) | Built 2026-12-01 on `app-style`; the owner's test next |
+| B | The welcome in the app (language, grade, first course) and a faster start | Planned after A: plan below, waiting for the owner's OK |
 | 5 | 📚 Courses with chapters per grade | Planned |
 | 6 | 🎯 Konkur mock tests (Math first) | Planned |
 
@@ -409,6 +411,187 @@ before, and because the owner tests on the live bot, the chat is checked there f
 3. **No "Recent"** in the toolbox: nothing new is stored anywhere.
 4. **The 🧰 button** is on 🏠 Today and every 📐 Math screen (not on the tools' own screens).
 5. **🧹 Clear the tutor's memory** clears every topic, like the chat's Settings.
+
+## Plan A: the night-sky look (built)
+
+The owner chose option 2 of the visual style on 1 December 2026: the canvas's "Visual style · 3 options" page,
+screens S2-Today, S2-Result and S2-TutorDark. The layout stays (A, the five tabs, the rooms, the toolbox); only the
+look changes. Branch `app-style` from `develop`. No migration, no new setting; the server only adds a few numbers the
+new screens show (the streak as a number, the mastery before the answer, whether this answer reached the goal). The
+owner chose everything this plan covers; only a bigger first-screen budget would need their OK.
+
+What the build changed from the plan:
+- The budget held without asking for more: besides moving the math field into `math.js` and the tabs into
+  `sections/me.js`, the page now carries only the texts `app.js` uses, and each section's script starts with its own
+  (`window.DarsAI.addTexts`). The first screen is 44.0 KB of 45 (it carried all 82 texts in both languages, 8 KB, and
+  uses 26); math is 23 KB, tools 27 KB and me 6 KB of their 30. A section's script answers 304 when unchanged.
+- Labels lose an emoji at their end too (e.g. "Konkur Math 🔜"), and the greeting's 👋 is gone (`app.hello`).
+- The icons' classes are `i-<name>`, so an icon can't take a screen's styles (the 📈 icon took the graph's).
+
+### The palette
+
+| Token | Light | Dark |
+|---|---|---|
+| page | #F4F6FB | #0B1230 |
+| surface / raised surface | #FFFFFF (radius 20–24, soft shadow) | #141C40 / #18214D |
+| border | #E6E9F4 | #24306A / #2A3570 |
+| ink / muted | #121530 / #565C78 | #EEF0FF / #A3A9C9 |
+| primary | #4F46E5 | #4F46E5 |
+| navy (the hero header, the Konkur row) | #13205A | #13205A |
+| gold (the streak, achievements, the mastery gain) | #F5B544 | #F5B544 |
+
+Course colours from the logo: math #4F46E5, physics #0284C7, chemistry #E11D48, AI #D97706, biology #16A34A,
+astronomy #9333EA. Contrast at least 4.5:1 for text (gold is used on navy and as fills, never as small text on
+white), touch targets at least 44 px, line height 1.7 for Persian.
+
+### Light or dark, as the student's Telegram is
+
+- Telegram doesn't send "light" or "dark" as such: its own script works it out from the theme's background colour.
+  The page does the same with `tgWebAppThemeParams.bg_color` at start and with each `theme_changed`, and then uses
+  **our** light or dark palette, not Telegram's raw colours. Outside Telegram it follows `prefers-color-scheme`.
+- It sets Telegram's own frame to match, so the app looks seamless: `web_app_set_header_color` and
+  `web_app_set_background_color` with our page colour, and `web_app_set_bottom_bar_color`, each only when the
+  client's `tgWebAppVersion` supports it (6.1, 6.9 for a custom header colour, 7.10 for the bottom bar).
+
+### The screens
+
+- **🏠 Today (S2-Today):** a navy hero with the greeting, the course and grade, the 🧰 button, a gold 🔥 count with
+  its week of dots, and the daily goal as a gold ring; the ▶️ Continue card overlapping the hero's bottom edge;
+  the course tiles with round coloured icons; a navy Konkur row.
+- **The practice result (S2-Result):** the question in a navy header; a big card with a gold star and «درسته!»
+  (or the missed / second-try headline), the mastery bar with the gain drawn in gold and a "+۶٪" badge; small goal
+  (ring) and streak cards; the numbered solution steps; Easier, Harder and Topics as outlined buttons above Next.
+- **The tutor (S2-TutorDark, and its light version):** a header with the 🧑‍🏫 icon, where the student is and the
+  questions left as a gold outlined chip; the student's bubbles indigo, the tutor's on a raised surface with
+  formulas in their own boxes; outlined chips; a rounded composer with a gold send button.
+- **Every other screen** (the room, lessons, practice, Solve, Plot, Courses, Progress, Profile, the toolbox
+  sheet) gets the same tokens, radii and shadows; the plot uses the course colour for its curve.
+- **A short celebration** on a right answer and when the daily goal is reached: a burst of a few gold stars,
+  CSS only, under a second, nothing at all with `prefers-reduced-motion`, plus the success haptic. The result
+  says when this answer reached the goal (a new `goal.reached` flag in the result).
+- **Skeletons** (grey placeholder shapes) instead of the "Loading…" text: the first paint is a Today skeleton
+  drawn by `index.html` and `app.css` alone, before any script or request.
+
+### Icons instead of emoji
+
+- Our own SVG icons, about 20 single-path line icons (the five tabs, the six courses, Learn, Practice, the
+  tutor, Solve, Plot, the toolbox, fire, star, play, back, send, hint), drawn from one small table of paths in
+  `app.js`. Emoji look different on every phone and old Android shows boxes.
+- The bot's own words that the app shows keep their emoji in the chat; the server sends the app the label without
+  its leading emoji plus an icon name (e.g. `{"icon": "tutor", "label": "Ask the tutor"}`). The chat doesn't
+  change.
+
+### Size
+
+The first screen is 45,017 bytes of 46,080 (45 KB). The restyle must replace, not add:
+- the math field and keypad (`app.mathInput`, about 3.5 KB) move from `app.js` into `sections/math.js` (Solve
+  always opens through the Math section, and the toolbox's Solve uses a plain field);
+- 📚 Courses, 🎯 Konkur, 📊 Progress and 👤 Profile (with Privacy and Delete) move into a new `sections/me.js` and
+  `.css`, loaded the first time one of those tabs opens (about 4 KB of script and their styles);
+- in return the core gets the palette, Today's new look, the icon table (about 2.5 KB) and the skeleton.
+
+That should land at or under 45 KB. If it doesn't, I'll stop and propose 50 KB, because the icon table and the
+skeleton make the first paint faster rather than slower; the test keeps checking whichever number is agreed.
+Gzipped, the first screen is about a third of that.
+
+### Tests and checking
+
+- The palette: both sets of tokens, the scheme picked from `bg_color` (light and dark examples) and on
+  `theme_changed`; the header colour events sent only for supported versions.
+- The size budgets; every section with its styles; no emoji left in the page's own texts.
+- Headless Chrome screenshots of Today, a result, the tutor and Plot, light and dark, Persian and English, and
+  with reduced motion; I compare them with S2-Today, S2-Result and S2-TutorDark.
+- The owner's check on the live bot (testers): light and dark on iPhone and Android.
+
+## Plan B: the welcome in the app, and a faster start (plan, after A)
+
+The owner's words: new students should go straight to the app after Start, quickly, and choose the language and
+the grade there too. Built after A, in the new look. Branch `app-welcome` from `develop`.
+
+### 1. The welcome in the app
+
+- A student without `setup_done` opening the app gets three short screens instead of Today:
+  1. the language, فارسی / English (until they pick, the screen is in Telegram's guess, as now);
+  2. the grade (the four levels);
+  3. the first course (📐 Math is live; a 🔜 course saves 🔔 Notify me, as the chat's setup does).
+- Then Today (or the Math room when Math was picked).
+- Each answer is saved as it is given, with the chat's own storage: the language and the level through
+  `POST /api/me/settings`, the last answer through a new `POST /api/me/setup {course}` that saves the notice for a
+  🔜 course and calls `finish_setup`. So a student set up in the chat never sees the welcome, and one set up in the
+  app isn't asked again in the chat.
+- The chat's bottom keyboard: the app can't send it. A student set up in the app gets it with their first message
+  in the chat, through the existing one-time notice (`keyboard_notice`).
+
+### 2. /start in the chat for a new student who may use the app
+
+- For a new student who may use the app (`miniapp.allowed`), /start in the private chat sends a short welcome with
+  one big "📚 Open DarsAI" button (a `web_app` button), instead of the three setup questions.
+- Under it, a small "Continue in the chat" button runs today's chat setup, for anyone whose app doesn't open
+  (old clients, or where the page is blocked).
+- Set-up students get /start as today, plus the "📚 Open DarsAI" button on the home screen.
+- Students the app isn't open to see no change. Until launch that is everyone except the testers, so this is
+  tested on the live bot by the testers, and changes the chat for everyone only when `MINIAPP_FOR_EVERYONE` is on.
+
+### 3. The fast paths (Telegram never opens an app without a tap)
+
+- (a) The welcome's button and the 📚 menu button.
+- (b) The Main Mini App link, `t.me/<bot username>?startapp=<source>`, which opens the app straight from an ad
+  or a channel post, without pressing Start. The page sends Telegram's `start_param` with its launch data, and
+  when the app first sees a new student, it is saved as their start-link source in `darsai_first_seen` (the
+  `activity.valid_source` rules), so `/stats` counts app links like /start links. No new data: the same column.
+- (c) The owner turns the Main Mini App on in BotFather only at launch, together with `MINIAPP_FOR_EVERYONE`,
+  because until then everyone but the testers would see "not available yet". The steps then:
+  1. In Telegram, open @BotFather and send /mybots.
+  2. Choose the DarsAI bot, then Bot Settings, then Configure Mini App, then Enable Mini App.
+  3. Send the app's address (the same as `MINIAPP_URL`; for the live bot, the Render address followed by /app).
+  4. The bot's profile then shows an "Open app" button, and `t.me/<bot username>?startapp=<source>` links work;
+     the sources follow the start-link rules (letters, digits, _ and -, at most 64).
+  BotFather's menu names can differ slightly between versions; the plan's wording will be checked against it on
+  the day.
+
+### 4. Permission to message the student (for the owner to decide)
+
+- At the end of the welcome, the app could ask Telegram for permission to send the student messages
+  (`web_app_request_write_access`). Only students who opened the app through a link and never pressed Start need
+  it; for everyone else the bot may already write.
+- Nothing new would be stored: Telegram keeps the permission, and the bot simply tries to send and notes a
+  refusal in the log. The policy would need a line saying the bot may send reminders and announcements and how to
+  stop them, which belongs with the reminders themselves (Phase 1 step 10).
+- My recommendation: don't ask yet. Ask in step 10, when there is something to send, so the request makes sense
+  to the student.
+
+### 5. Speed of the new student's path
+
+- I'll measure the page, `GET /api/me` and each welcome save on the live bot (the ping already records the page's
+  timings and the API time), and log the server time of `/api/me`.
+- `/api/me` now opens six pooled database connections one after another; at Neon's distance from Render (both in
+  Frankfurt) that costs tens of milliseconds, not seconds. I'll take it to one connection only if the measurement
+  shows it matters, because it means passing one cursor through six modules.
+- The biggest delay by far is Render's free plan: after about 15 minutes without requests the service sleeps,
+  and the next request (a /start or opening the app) waits for it to wake up, often 30 to 60 seconds. Only Render
+  Starter (or another always-on plan) removes that.
+
+### Tests and checking
+
+- The welcome: a student without `setup_done` gets the welcome flag and three steps; each save; the 🔜 notice; a
+  student set up in the chat skips it; one set up in the app gets the chat's home on /start (no setup questions),
+  and the keyboard notice on their first chat message.
+- /start: new and allowed → the welcome with the two buttons; new and not allowed → the chat's setup as today;
+  set up and allowed → as today plus the app button. "Continue in the chat" runs the setup.
+- `start_param`: saved as the source for a new student only, with the valid_source rules; ignored for others.
+- The owner's test: their test account becomes new with 🗑 Delete my data, then /start, the welcome and Today, on
+  iPhone and on Android.
+
+### For the owner to decide (before B is built)
+
+1. **Permission to message** (section 4): ask at the end of the welcome now, or (recommended) in step 10 with the
+   reminders.
+2. **After the welcome**: Today (recommended: the student sees the whole app at once), or straight into the course
+   they picked.
+3. **The /start welcome's words** for a new student (Persian and English), and the two buttons' labels: I'll
+   propose them with the build, for the owner to change before anyone sees them.
+4. **Which students get the app welcome on /start**: every new student the app is open to (recommended), or only
+   those who came through a link.
 
 ## Step 5: courses and chapters
 

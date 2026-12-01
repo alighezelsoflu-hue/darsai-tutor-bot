@@ -8,7 +8,7 @@
 (function (app) {
   "use strict";
 
-  var t = app.t, element = app.element, button = app.button, add = app.add, main = app.main;
+  var t = app.t, element = app.element, button = app.button, add = app.add, main = app.main, plain = app.plain;
   var room = null;      // GET /api/me/math (also the Learn and Practice lists)
   var lessons = {};     // "<lang>:<topic>" → GET /api/me/math/lesson/<topic>
   var practice = null;  // {topic, question} or {topic, result}
@@ -32,7 +32,10 @@
 
   function steps(list) {
     var box = element("ol", "steps");
-    list.forEach(function (step) { add(box, add(element("li", ""), element("div", "", step.text), formula(step.formula))); });
+    list.forEach(function (step, index) {
+      add(box, add(element("li", ""), element("span", "n", app.digits(index + 1)),
+                   add(element("div", "grow"), element("div", "", step.text), formula(step.formula))));
+    });
     return box;
   }
 
@@ -48,7 +51,7 @@
   }
 
   // ---- talking to the server ----
-  function loading() { add(main, element("p", "status", t("app.loading"))); }
+  function loading() { add(main, app.skeleton()); }
 
   // GET what a screen needs, then draw it if the student is still there.
   function load(path, keep) {
@@ -82,7 +85,8 @@
       answer.value = "";
       room = null;       // mastery changed
       app.markStale();   // so did today's goal, ▶️ Continue and 📊 Progress
-      app.haptic(json.result.right ? "success" : "error");
+      if (json.result.right) app.celebrate(json.result.goal.reached);  // stars and the success haptic
+      else app.haptic("error");
     }
   }
 
@@ -98,16 +102,19 @@
 
   // ---- 📐 the room ----
   function roomScreen() {
-    add(main, add(element("div", "room-head"), element("h1", "", room.title),
-                  button(room.level.label + " ▾", "chip", function () { go("level"); })));
+    add(main, add(element("div", "room-head"), add(element("span", "dot c-math"), app.icon("math")),
+                  element("h1", "", plain(room.title)),
+                  button(plain(room.level.label) + " ▾", "chip", function () { go("level"); })));
     var next = room.suggested;
-    add(main, add(element("section", "card suggest"), element("div", "hint", next.title),
-                  add(element("div", "badges"), element("span", "strong", next.name), element("span", "badge", next.difficulty)),
-                  button(next.button, "", function () { go("practice/" + next.topic); })));
+    add(main, add(element("section", "card suggest"), element("div", "hint", plain(next.title)),
+                  add(element("div", "badges"), element("span", "strong", next.name),
+                      element("span", "badge dif-" + next.difficulty_id, plain(next.difficulty))),
+                  button(plain(next.button), "", function () { go("practice/" + next.topic); })));
     var tiles = element("div", "tiles");
     room.tiles.forEach(function (tile) {
       add(tiles, add(button("", "tile" + (tile.soon ? " soon" : ""), function () { openTile(tile); }),
-                     element("span", "strong", tile.label), element("span", "hint", tile.note)));
+                     app.icon(tile.id === "konkur" ? "trophy" : tile.id), element("span", "strong", plain(tile.label)),
+                     element("span", "hint", tile.note)));
     });
     add(main, tiles, element("h2", "", room.topics_title), topicList("practice"));
   }
@@ -118,7 +125,7 @@
   }
 
   function levelScreen() {
-    add(main, text(room.levels_title, "strong"));
+    add(main, text(plain(room.levels_title), "strong"));
     var box = element("div", "options");
     room.levels.forEach(function (level) {
       var on = level.id === room.level.id;
@@ -141,15 +148,15 @@
     var key = app.lang() + ":" + topic, lesson = lessons[key];
     if (!lesson) return load("/api/me/math/lesson/" + topic, function (json) { lessons[key] = json; });
     app.hideTabs();
-    add(main, element("h1", "", lesson.title));
+    add(main, element("h1", "", plain(lesson.title)));
     lesson.blocks.forEach(function (block) {
       add(main, text(block.text), block.formula ? formula(block.formula) : null);
     });
-    var example = lesson.example, box = add(element("section", "card"), element("div", "strong", example.title), text(example.prompt));
+    var example = lesson.example, box = add(element("section", "card"), element("div", "strong", plain(example.title)), text(example.prompt));
     example.formula.forEach(function (line) { add(box, formula(line, "big")); });
-    add(main, add(box, element("div", "strong", example.solution_title), steps(example.steps)));
-    add(main, button(lesson.tutor, "wide secondary", function () { go("tutor/" + topic); }),
-        app.primary(lesson.practice, function () { go("practice/" + topic); }));
+    add(main, add(box, element("div", "strong", plain(example.solution_title)), steps(example.steps)));
+    add(main, add(button("", "wide secondary ico", function () { go("tutor/" + topic); }), app.icon("tutor"), element("span", "", plain(lesson.tutor))),
+        app.primary(plain(lesson.practice), function () { go("practice/" + topic); }));
   }
 
   // ---- ✍️ Practice ----
@@ -168,7 +175,7 @@
   }
 
   function badges(question) {
-    return add(element("div", "badges"), element("span", "badge", question.difficulty),
+    return add(element("div", "badges"), element("span", "badge dif-" + question.difficulty_id, plain(question.difficulty)),
                question.tries ? element("span", "badge", question.tries) : null);
   }
 
@@ -180,8 +187,8 @@
 
   function otherDifficulty(question) {
     var row = element("div", "actions");
-    if (question.easier) add(row, button(labels().easier, "secondary", function () { newQuestion(question.topic, question.easier); }));
-    if (question.harder) add(row, button(labels().harder, "secondary", function () { newQuestion(question.topic, question.harder); }));
+    if (question.easier) add(row, button(plain(labels().easier), "secondary", function () { newQuestion(question.topic, question.easier); }));
+    if (question.harder) add(row, button(plain(labels().harder), "secondary", function () { newQuestion(question.topic, question.harder); }));
     return row;
   }
 
@@ -192,21 +199,22 @@
     add(main, card);
     if (question.hints.length) {
       var hints = element("ol", "hints");
-      question.hints.forEach(function (hint) { add(hints, element("li", "", hint)); });
+      question.hints.forEach(function (hint) { add(hints, add(element("li", ""), app.icon("hint"), element("span", "", hint))); });
       add(main, hints);
     }
     var row = otherDifficulty(question);
     if (question.hints_left) {
-      var hint = button(t("app.hint"), "secondary", function () { send("/api/me/math/practice/hint", { id: question.id }); });
+      var hint = add(button("", "secondary ico", function () { send("/api/me/math/practice/hint", { id: question.id }); }),
+                     app.icon("hint"), element("span", "", plain(t("app.hint"))));
       row.insertBefore(hint, row.firstChild);
     }
     add(main, row);
     var notice = question.notice;
-    if (notice) add(main, add(element("div", "notice " + notice.kind), element("div", "", notice.text), notice.formula ? formula(notice.formula) : null));
+    if (notice) add(main, add(element("div", "notice " + notice.kind), element("div", "", plain(notice.text)), notice.formula ? formula(notice.formula) : null));
     add(main, app.mathInput(answer, { label: t("app.answer"), enter: function () { check(question); } }));
-    add(main, button(labels().show_solution, "link solution", function () {
+    add(main, add(element("div", "solution-row"), add(button("", "link solution", function () {
       send("/api/me/math/practice/solution", { id: question.id });
-    }), app.primary(t("app.check"), function () { check(question); }));
+    }), app.icon("hint"), element("span", "", plain(labels().show_solution)))), app.primary(t("app.check"), function () { check(question); }));
   }
 
   function check(question) {
@@ -219,16 +227,122 @@
   }
 
   // ---- the result ----
+  // The question in a navy header; a big card with the headline and the mastery change (the gain in gold); the
+  // goal and the streak; the numbered steps; Easier, Harder and Topics above Next.
   function resultScreen(result) {
-    var question = result.question;
-    add(main, element("p", "hint", question.where),
-        element("div", "headline " + (result.right ? "right" : "wrong"), result.headline),
-        questionCard(question), element("h2", "", result.solution_title), steps(result.steps));
-    add(main, add(element("section", "card"), element("div", "", result.mastery.text), app.bar(result.mastery.percent),
-                  result.next ? element("p", "hint", result.next) : null));
-    add(main, add(element("section", "card"), element("div", "", result.goal.text), app.bar(result.goal.done, result.goal.target)));
-    add(main, otherDifficulty(question), button(labels().topics, "wide secondary", function () { go("practice"); }),
-        app.primary(labels().next, function () { newQuestion(question.topic, question.mode); }));
+    var question = result.question, mastery = result.mastery, gain = mastery.percent - mastery.before;
+    var head = add(element("section", "navy-head"), element("div", "on-navy", question.where));
+    add(head, add(element("div", "hero-row"), formula(question.formula.join("   ")),
+                  element("span", "badge gold", plain(question.difficulty))));
+    var bar = main.querySelector(".topbar");  // ‹ Back and 🧰 on the navy too
+    if (bar) head.insertBefore(bar, head.firstChild);
+    add(main, head);
+    var bar = element("div", "bar"), base = element("div", "fill"), extra = element("div", "fill gain");
+    base.style.width = Math.min(mastery.before, mastery.percent) + "%";
+    extra.style.width = Math.max(0, gain) + "%";
+    add(bar, base, extra);
+    add(main, add(element("section", "card result"),
+                  add(element("div", "result-head"), add(element("span", "star" + (result.right ? "" : " missed")), app.icon(result.right ? "star" : "hint")),
+                      add(element("div", "grow"), element("div", "headline", plain(result.headline)),
+                          result.next ? element("div", "hint", plain(result.next)) : null)),
+                  add(element("div", "mastery-row"), element("span", "grow strong", mastery.topic),
+                      element("span", "hint", t("app.mastery_range", { before: app.digits(mastery.before), after: app.digits(mastery.percent) })),
+                      gain > 0 ? element("span", "gain-badge", t("app.gain", { gain: app.digits(gain) })) : null),
+                  bar));
+    var goal = result.goal, days = result.streak;
+    add(main, add(element("div", "minis"),
+                  add(element("div", "card mini"), app.ring(goal.done, goal.target, 42, 6),
+                      add(element("div", ""), element("div", "hint", t("app.goal_title")),
+                          element("div", "strong", t("app.goal_count", { done: app.digits(goal.done), target: app.digits(goal.target) })))),
+                  add(element("div", "card mini"), app.icon("fire"),
+                      add(element("div", ""), element("div", "hint", t(days === 1 ? "app.day_in_row" : "app.days_in_row")),
+                          element("div", "strong", t(days === 1 ? "app.streak_short_one" : "app.streak_short", { days: app.digits(days) }))))));
+    add(main, add(element("section", "card"), element("h2", "", plain(result.solution_title)), steps(result.steps)));
+    var row = otherDifficulty(question);
+    add(row, button(plain(labels().topics), "secondary", function () { go("practice"); }));
+    add(main, row, app.primary(plain(labels().next), function () { newQuestion(question.topic, question.mode); }));
+  }
+
+  // ---- a math field: the keypad, or the phone's keyboard (⌨️). Practice's answer, and Solve's equation
+  // (sections/tools.js: Solve always opens through this section) ----
+  var SUPERSCRIPT = "⁰¹²³⁴⁵⁶⁷⁸⁹", PERSIAN = "۰۱۲۳۴۵۶۷۸۹";
+  // The keys, left to right in both languages. "kb": the phone's keyboard; "del": delete the last character.
+  var KEYS = ["7", "8", "9", "(", ")", "4", "5", "6", "x", "²", "1", "2", "3", "+", "−", "0", ".", ",", "/", "^",
+              "√", "kb", "del"];
+
+  // x^3 shows as x³ (the text itself keeps "^").
+  function pretty(value) {
+    return value.replace(/\^([0-9۰-۹]+)/g, function (all, power) {
+      return power.replace(/[0-9۰-۹]/g, function (d) {
+        var at = PERSIAN.indexOf(d);
+        return SUPERSCRIPT.charAt(at >= 0 ? at : Number(d));
+      });
+    });
+  }
+
+  function keyText(key) {
+    if (/[0-9]/.test(key)) return app.lang() === "fa" ? PERSIAN.charAt(Number(key)) : key;
+    if (key === ",") return app.lang() === "fa" ? "، " : ", ";
+    if (key === "=") return " = ";
+    return key;  // "." in both languages: the Persian decimal mark ٫ looks like the "/" key beside it
+  }
+
+  // state: {value, phone, focus}, kept by the screen across redraws. options: {label, equals ("=" in place of ","),
+  // enter: what Enter on the phone's keyboard does}.
+  function mathInput(state, options) {
+    var box = add(element("div", "answer-box"), element("div", "strong", options.label));
+    if (!state.phone) {
+      var display = element("div", "answer", pretty(state.value));
+      display.dir = "ltr";
+      display.setAttribute("role", "status");
+      return add(box, display, keypad(state, display, options.equals));
+    }
+    var input = element("input", "answer");
+    input.type = "text";
+    input.dir = "ltr";
+    input.value = state.value;
+    input.maxLength = 200;
+    input.setAttribute("autocomplete", "off");
+    input.setAttribute("autocapitalize", "off");
+    input.setAttribute("aria-label", options.label);
+    input.addEventListener("input", function () { state.value = input.value; });
+    input.addEventListener("keydown", function (event) {
+      if (event.keyCode === 13) {
+        event.preventDefault();
+        options.enter();
+      }
+    });
+    if (state.focus) {
+      state.focus = false;
+      setTimeout(function () { input.focus(); }, 0);
+    }
+    return add(box, input, button(t("app.keypad"), "link", function () {
+      state.phone = false;
+      app.render();
+    }));
+  }
+
+  function keypad(state, display, equals) {
+    var pad = element("div", "keypad");
+    pad.dir = "ltr";
+    KEYS.forEach(function (key) {
+      if (equals && key === ",") key = "=";
+      var label = key === "kb" ? "⌨️" : key === "del" ? "⌫" : keyText(key).replace(/\s/g, "");
+      var node = button(label, "key" + (/[0-9.]/.test(key) ? "" : " op") + (key === "kb" || key === "del" ? " two" : ""), function () {
+        if (key === "kb") {
+          state.phone = true;
+          state.focus = true;
+          return app.render();
+        }
+        if (key === "del") state.value = state.value.replace(/\s+$/, "").slice(0, -1);
+        else if (state.value.length < 100) state.value += keyText(key);
+        display.textContent = pretty(state.value);
+      });
+      if (key === "kb") node.setAttribute("aria-label", t("app.keyboard"));
+      if (key === "del") node.setAttribute("aria-label", t("app.erase"));
+      add(pad, node);
+    });
+    return pad;
   }
 
   // ---- the screen for the route ----
@@ -247,5 +361,6 @@
     else roomScreen();
   }
 
+  app.mathInput = mathInput;  // for Solve (sections/tools.js)
   app.register("math", { render: render });
 })(window.DarsAI);

@@ -1,20 +1,75 @@
-/* 📐 Math (sections/math.js): the room, Learn and Practice. Loaded with the section. */
-.room-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
-.room-head h1 { margin: 0; }
-.room-head button.chip { margin: 0; }
-.suggest .badges { align-items: center; margin: 4px 0 0; }
+/* 📐 Math (sections/math.js): the room, Learn, Practice and the math field. Loaded with the section. */
+.room-head { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+.room-head h1 { margin: 0; flex: 1; }
+.room-head .dot { border-radius: 14px; width: 44px; height: 44px; }
+.room-head button.chip { margin: 0; font-weight: 700; color: var(--soft-text); }
+.suggest { background: var(--soft); border: 0; box-shadow: none; }
+.suggest .badges { margin: 4px 0 0; }
 .suggest button { margin-top: 10px; }
 .tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 button.tile {
-  margin: 0; min-height: 84px; display: flex; flex-direction: column; align-items: flex-start; gap: 4px;
-  color: var(--text); background: var(--section); text-align: start; border-radius: 14px;
+  margin: 0; min-height: 92px; display: flex; flex-direction: column; align-items: flex-start; gap: 4px;
+  color: var(--text); background: var(--section); text-align: start; border-radius: 18px; box-shadow: var(--shadow);
+  border: 1px solid var(--line); font-weight: 400;
 }
-button.tile.soon { opacity: 0.75; }
-.hints { margin: 0 0 12px; padding-inline-start: 22px; }
-.hints li::marker { content: "💡 "; }
-button.solution { display: block; margin: 14px auto 0; }
-.headline { font-size: 1.3rem; font-weight: 700; margin: 4px 0 12px; }
-.headline.right { color: var(--right); }
-.headline.wrong { color: var(--danger); }
-.steps { list-style: none; margin: 0 0 12px; padding: 0; }
-.steps li { margin: 0 0 8px; }
+button.tile .icon { color: var(--accent); }
+html.dark button.tile .icon { color: var(--soft-text); }
+button.tile.soon { border: 1px dashed var(--track); box-shadow: none; }
+button.tile.soon .icon { color: var(--gold); }
+.hints { margin: 0 0 12px; padding: 0; list-style: none; }
+.hints li { display: flex; gap: 8px; margin: 0 0 6px; }
+.hints .icon { color: var(--gold); }
+button.solution { display: inline-flex; align-items: center; gap: 6px; margin: 14px auto 0; }
+.solution-row { text-align: center; }
+.dif-easy::before, .dif-medium::before, .dif-hard::before {
+  content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-inline-end: 6px;
+}
+.dif-easy::before { background: #16A34A; } .dif-medium::before { background: #F5B544; } .dif-hard::before { background: #E11D48; }
+
+/* The result (S2-Result): the question in a navy header, a big card overlapping it, small cards, numbered steps */
+.navy-head { margin: -16px -16px 0; padding: 14px 18px 52px; border-radius: 0 0 28px 28px; background: var(--navy); color: #FFFFFF; }
+.navy-head .topbar { margin: 0 0 10px; }
+.navy-head .topbar button.link { color: #FFFFFF; }
+.navy-head .topbar button.toolbox { color: #FFFFFF; background: rgba(255, 255, 255, 0.12); box-shadow: none; }
+.navy-head .badge.gold { color: var(--gold); }
+.navy-head .formula { flex: 1; background: none; border: 0; color: #FFFFFF; font-size: 1.4rem; text-align: start; margin: 0; }
+.result { margin-top: -40px; position: relative; border-radius: 24px; }
+.result-head { display: flex; align-items: center; gap: 14px; }
+.star { width: 56px; height: 56px; border-radius: 50%; background: var(--navy); color: var(--gold); display: flex; align-items: center; justify-content: center; flex: none; }
+.star .icon { width: 30px; height: 30px; }
+.star.missed { background: var(--soft); color: var(--soft-text); }
+.headline { font-size: 1.5rem; font-weight: 800; line-height: 1.3; }
+.mastery-row { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+.gain-badge { background: var(--gold-soft); color: var(--gold-text); border-radius: 999px; padding: 1px 8px; font-size: 0.8rem; font-weight: 800; }
+.minis { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.mini { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; }
+.mini .ring { width: 42px; height: 42px; }
+.mini .ring .track { stroke: var(--track); }
+.mini .ring .done { stroke: var(--accent); }
+.mini .i-fire { width: 34px; height: 34px; color: var(--gold); }
+.steps { list-style: none; margin: 0; padding: 0; }
+.steps li { display: flex; gap: 10px; align-items: flex-start; margin: 0 0 10px; }
+.steps .n {
+  width: 26px; height: 26px; border-radius: 50%; background: var(--soft); color: var(--soft-text); font-size: 0.8rem;
+  font-weight: 800; display: flex; align-items: center; justify-content: center; flex: none;
+}
+.steps .grow .formula { margin: 4px 0 0; }
+
+/* The math field and its keypad (Practice's answer and Solve's equation) */
+.answer {
+  display: block; width: 100%; min-height: 52px; margin: 6px 0 0; padding: 10px 14px; border: 2px solid var(--accent);
+  border-radius: 14px; background: var(--section); color: var(--text); font: 1.4rem/1.4 var(--math); text-align: left;
+}
+div.answer::after {
+  content: ""; display: inline-block; width: 2px; height: 1.2em; margin-left: 1px; vertical-align: middle;
+  background: var(--accent); animation: caret 1s steps(1) infinite;
+}
+@keyframes caret { 50% { opacity: 0; } }
+.keypad { direction: ltr; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin: 12px 0 0; }
+.keypad button {
+  margin: 0; height: 48px; padding: 0; text-align: center; font: 1.3rem var(--math); color: var(--text);
+  background: var(--section); border: 1px solid var(--line); box-shadow: var(--shadow);
+}
+.keypad button.op { color: var(--accent); background: var(--soft); box-shadow: none; }
+html.dark .keypad button.op { color: var(--soft-text); }
+.keypad button.two { grid-column: span 2; }
