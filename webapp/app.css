@@ -106,32 +106,19 @@ button.tab.on { color: var(--accent); font-weight: 600; }
 .busy button { opacity: 0.6; }
 footer { color: var(--hint); font-size: 0.8rem; text-align: center; margin-top: 24px; }
 
-/* 📐 Math (sections/math.js): the room, Learn and Practice */
+/* Shared by the sections: formulas, chips, the math field and its keypad, notices; the 🧰 button */
 .formula {
   direction: ltr; unicode-bidi: isolate; text-align: center; font-family: var(--math); font-size: 1.15rem;
   background: var(--section); border-radius: 10px; padding: 6px 10px; margin: 6px 0; white-space: pre-wrap;
 }
 .card .formula, .notice .formula { background: var(--bg); }
 .formula.big { font-size: 1.6rem; background: none; }
-.room-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
-.room-head h1 { margin: 0; }
-.room-head button.chip { margin: 0; }
-.suggest .badges { align-items: center; margin: 4px 0 0; }
-.suggest button { margin-top: 10px; }
-.tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-button.tile {
-  margin: 0; min-height: 84px; display: flex; flex-direction: column; align-items: flex-start; gap: 4px;
-  color: var(--text); background: var(--section); text-align: start; border-radius: 14px;
-}
-button.tile.soon { opacity: 0.75; }
 .badges { display: flex; gap: 8px; margin: 0 0 10px; }
 .badge { background: var(--section); border-radius: 999px; padding: 2px 12px; font-size: 0.85rem; }
 .card .badge { background: var(--bg); }
 .actions { display: flex; gap: 8px; margin: 0 0 12px; }
 .actions:empty { display: none; }
 .actions button { flex: 1; margin: 0; text-align: center; padding: 10px 6px; }
-.hints { margin: 0 0 12px; padding-inline-start: 22px; }
-.hints li::marker { content: "💡 "; }
 .answer {
   display: block; width: 100%; min-height: 52px; margin: 6px 0 0; padding: 10px 14px; border: 2px solid var(--accent);
   border-radius: 12px; background: var(--bg); color: var(--text); font: 1.4rem/1.4 var(--math); text-align: left;
@@ -149,9 +136,9 @@ div.answer::after {
 }
 .keypad button.op { color: var(--accent); }
 .keypad button.two { grid-column: span 2; }
-button.solution { display: block; margin: 14px auto 0; }
-.headline { font-size: 1.3rem; font-weight: 700; margin: 4px 0 12px; }
-.headline.right { color: var(--right); }
-.headline.wrong { color: var(--danger); }
-.steps { list-style: none; margin: 0 0 12px; padding: 0; }
-.steps li { margin: 0 0 8px; }
+.topbar { display: flex; align-items: center; justify-content: space-between; min-height: 0; }
+.topbar button.link { margin: 0; }
+button.toolbox {
+  margin: 0 0 8px auto; width: 44px; height: 44px; padding: 0; border-radius: 50%; font-size: 1.25rem;
+  color: var(--text); background: var(--section); text-align: center;
+}

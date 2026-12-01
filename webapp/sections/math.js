@@ -12,9 +12,9 @@
   var room = null;      // GET /api/me/math (also the Learn and Practice lists)
   var lessons = {};     // "<lang>:<topic>" → GET /api/me/math/lesson/<topic>
   var practice = null;  // {topic, question} or {topic, result}
-  var answer = "";      // what the student has typed
-  var phoneKeyboard = false, focusInput = false;
+  var answer = { value: "", phone: false, focus: false };  // what the student has typed (app.mathInput)
   var shown = "";       // the route drawn last: a new route asks the server again
+  var TOOLS = { tutor: true, solve: true, plot: true };  // sections/tools.js
 
   function labels() { return app.data().labels; }
   function persian() { return app.lang() === "fa"; }
@@ -73,13 +73,13 @@
   function took(json) {
     if (json.question) {
       var question = json.question;
-      if (!practice || !practice.question || practice.question.id !== question.id) answer = "";
+      if (!practice || !practice.question || practice.question.id !== question.id) answer.value = "";
       practice = { topic: question.topic, question: question };
       if (json.status === "retry") app.haptic("error");
       else if (json.status === "unreadable") app.haptic("warning");
     } else if (json.result) {
       practice = { topic: json.result.question.topic, result: json.result };
-      answer = "";
+      answer.value = "";
       room = null;       // mastery changed
       app.markStale();   // so did today's goal, ▶️ Continue and 📊 Progress
       app.haptic(json.result.right ? "success" : "error");
@@ -113,9 +113,8 @@
   }
 
   function openTile(tile) {
-    if (tile.id === "learn" || tile.id === "practice") go(tile.id);
-    else if (tile.id === "konkur") app.go("konkur");
-    else app.handoff(tile.id);  // 🧑‍🏫 🧮 📈 open in the chat until step 4
+    if (tile.id === "konkur") app.go("konkur");
+    else go(tile.id);  // learn, practice, and the tools: tutor, solve, plot
   }
 
   function levelScreen() {
@@ -149,8 +148,7 @@
     var example = lesson.example, box = add(element("section", "card"), element("div", "strong", example.title), text(example.prompt));
     example.formula.forEach(function (line) { add(box, formula(line, "big")); });
     add(main, add(box, element("div", "strong", example.solution_title), steps(example.steps)));
-    add(main, button(lesson.tutor, "wide secondary", function () { app.handoff("tutor", topic); }),
-        element("p", "hint", lesson.tutor_note),
+    add(main, button(lesson.tutor, "wide secondary", function () { go("tutor/" + topic); }),
         app.primary(lesson.practice, function () { go("practice/" + topic); }));
   }
 
@@ -202,104 +200,22 @@
       var hint = button(t("app.hint"), "secondary", function () { send("/api/me/math/practice/hint", { id: question.id }); });
       row.insertBefore(hint, row.firstChild);
     }
-    add(main, row, answerField(question));
+    add(main, row);
     var notice = question.notice;
     if (notice) add(main, add(element("div", "notice " + notice.kind), element("div", "", notice.text), notice.formula ? formula(notice.formula) : null));
-    if (!phoneKeyboard) add(main, keypad());
+    add(main, app.mathInput(answer, { label: t("app.answer"), enter: function () { check(question); } }));
     add(main, button(labels().show_solution, "link solution", function () {
       send("/api/me/math/practice/solution", { id: question.id });
     }), app.primary(t("app.check"), function () { check(question); }));
   }
 
   function check(question) {
-    if (!answer.replace(/\s/g, "")) {
+    if (!answer.value.replace(/\s/g, "")) {
       app.haptic("error");
       app.toast(labels().type_answer);
       return;
     }
-    send("/api/me/math/practice/answer", { id: question.id, answer: answer });
-  }
-
-  // ---- the answer field and the keypad ----
-  var display = null;
-  var SUPERSCRIPT = "⁰¹²³⁴⁵⁶⁷⁸⁹", PERSIAN = "۰۱۲۳۴۵۶۷۸۹";
-
-  // x^3 shows as x³ (the answer itself keeps "^").
-  function pretty(value) {
-    return value.replace(/\^([0-9۰-۹]+)/g, function (all, power) {
-      return power.replace(/[0-9۰-۹]/g, function (d) {
-        var at = PERSIAN.indexOf(d);
-        return SUPERSCRIPT.charAt(at >= 0 ? at : Number(d));
-      });
-    });
-  }
-
-  function answerField(question) {
-    var box = add(element("div", "answer-box"), element("div", "strong", t("app.answer")));
-    if (!phoneKeyboard) {
-      display = element("div", "answer", pretty(answer));
-      display.dir = "ltr";
-      display.setAttribute("role", "status");
-      return add(box, display);
-    }
-    var input = element("input", "answer");
-    input.type = "text";
-    input.dir = "ltr";
-    input.value = answer;
-    input.maxLength = 200;
-    input.setAttribute("autocomplete", "off");
-    input.setAttribute("autocapitalize", "off");
-    input.setAttribute("aria-label", t("app.answer"));
-    input.addEventListener("input", function () { answer = input.value; });
-    input.addEventListener("keydown", function (event) {
-      if (event.keyCode === 13) {
-        event.preventDefault();
-        check(question);
-      }
-    });
-    if (focusInput) {
-      focusInput = false;
-      setTimeout(function () { input.focus(); }, 0);
-    }
-    return add(box, input, button(t("app.keypad"), "link", function () {
-      phoneKeyboard = false;
-      app.render();
-    }));
-  }
-
-  // The keys, left to right in both languages. "kb": the phone's keyboard; "del": delete the last character.
-  var KEYS = ["7", "8", "9", "(", ")", "4", "5", "6", "x", "²", "1", "2", "3", "+", "−", "0", ".", ",", "/", "^",
-              "√", "kb", "del"];
-
-  function keyText(key) {
-    if (/[0-9]/.test(key)) return persian() ? PERSIAN.charAt(Number(key)) : key;
-    // "." in both languages: the Persian decimal mark ٫ looks like the "/" key next to it.
-    if (key === ",") return persian() ? "، " : ", ";
-    return key;
-  }
-
-  function press(key) {
-    if (key === "del") answer = answer.replace(/\s+$/, "").slice(0, -1);
-    else if (key === "kb") {
-      phoneKeyboard = true;
-      focusInput = true;
-      return app.render();
-    } else if (answer.length < 100) answer += keyText(key);
-    if (display) display.textContent = pretty(answer);
-  }
-
-  function keypad() {
-    var pad = element("div", "keypad");
-    pad.dir = "ltr";
-    KEYS.forEach(function (key) {
-      var label = key === "kb" ? "⌨️" : key === "del" ? "⌫" : keyText(key).replace(/\s/g, "");
-      var node = button(label, "key" + (/[0-9.]/.test(key) ? "" : " op") + (key === "kb" || key === "del" ? " two" : ""),
-                        function () { press(key); });
-      if (key === "kb") node.setAttribute("aria-label", t("app.keyboard"));
-      if (key === "del") node.setAttribute("aria-label", t("app.erase"));
-      add(pad, node);
-    });
-    return pad;
+    send("/api/me/math/practice/answer", { id: question.id, answer: answer.value });
   }
 
   // ---- the result ----
@@ -318,6 +234,7 @@
   // ---- the screen for the route ----
   function render(parts) {
     var screen = parts[0] || "", topic = parts[1] || "";
+    if (TOOLS[screen]) return app.section("tools", parts);
     var here = app.route(), entering = here !== shown;
     shown = here;
     if (screen === "practice" && topic) return practiceScreen(topic, entering);

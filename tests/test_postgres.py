@@ -334,6 +334,8 @@ class PostgresTests(TelegramMocks):
             for _ in range(4):
                 ai.reserve_ai_message(5)  # still counted with no limit, for /stats
         self.assertEqual(execute("SELECT user_id, count FROM darsai_ai_usage ORDER BY user_id"), [(5, 7), (6, 1)])
+        # The Mini App's "questions left today" reads today's count.
+        self.assertEqual((ai.ai_messages_today(5), ai.ai_messages_today(6), ai.ai_messages_today(7)), (7, 1, 0))
 
         ai.save_exchange(1, 5, "quadratics", "q1", "a1")
         ai.save_exchange(1, 5, "quadratics", "q2", "a2")

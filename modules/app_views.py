@@ -34,8 +34,10 @@ STREAK_LOOKBACK_DAYS = 400
 # The first day of the week (date.weekday(): Monday 0 … Sunday 6). Persian weeks start on Saturday.
 WEEK_STARTS = {"fa": 5}
 DEFAULT_WEEK_START = 0
-# What the app's tool buttons open in the chat until step 4, in order (ui/miniapp.HANDOFFS has the screens).
+# 🏠 Today's tools, in order (each opens #courses/math/<action> in the app).
 TOOLS = (("tutor", "btn.tutor"), ("solve", "btn.solve"), ("plot", "btn.plot"))
+# Where a 💎 Premium pick in the app was made: 👤 Profile, or the tutor's daily-limit message.
+PICK_SOURCES = ("app", "limit")
 
 
 class BadChange(ValueError):
@@ -246,11 +248,13 @@ def change_setting(user_id: int, name: str, value: str) -> None:
         raise BadChange(f"Unknown setting: {name!r}={value!r}")
 
 
-def change_pick(user_id: int, choice: str, picked: bool, lang: str) -> None:
-    """💎 Premium: add or remove a pick (saved as made in the app)."""
+def change_pick(user_id: int, choice: str, picked: bool, lang: str, source: str = "app") -> None:
+    """💎 Premium: add or remove a pick, saved as made in the app ("app") or under the tutor's limit ("limit")."""
     if choice not in premium.CHOICES:
         raise BadChange(f"Unknown Premium choice: {choice!r}")
-    premium.set_choice(user_id, choice, picked, "app", lang)
+    if source not in PICK_SOURCES:
+        raise BadChange(f"Unknown source: {source!r}")
+    premium.set_choice(user_id, choice, picked, source, lang)
 
 
 def ask_notice(user_id: int, course: str, lang: str) -> None:

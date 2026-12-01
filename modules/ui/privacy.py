@@ -89,6 +89,8 @@ def forget_in_process(update_context, user_id: int) -> None:
     stats._seen.discard(user_id)
     setup._current.discard(user_id)
     ratelimit.forget(user_id)
+    from modules import app_tools  # here: app_tools imports the chat's screens, which import this module
+    app_tools.forget(user_id)
     application = getattr(update_context, "application", None)
     if application is not None:
         application.drop_user_data(user_id)

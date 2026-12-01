@@ -109,9 +109,9 @@ def room_payload(user_id: int, telegram_language: Optional[str]) -> Dict:
         "tiles": [
             {"id": "learn", "label": t(lang, "btn.learn"), "note": t(lang, "app.tile_learn")},
             {"id": "practice", "label": t(lang, "btn.practice"), "note": t(lang, "app.tile_practice")},
-            {"id": "tutor", "label": t(lang, "btn.tutor"), "note": t(lang, "app.in_chat"), "chat": True},
-            {"id": "solve", "label": t(lang, "btn.solve"), "note": t(lang, "app.in_chat"), "chat": True},
-            {"id": "plot", "label": t(lang, "btn.plot"), "note": t(lang, "app.in_chat"), "chat": True},
+            {"id": "tutor", "label": t(lang, "btn.tutor"), "note": t(lang, "app.tile_tutor")},
+            {"id": "solve", "label": t(lang, "btn.solve"), "note": t(lang, "app.tile_solve")},
+            {"id": "plot", "label": t(lang, "btn.plot"), "note": t(lang, "app.tile_plot")},
             {"id": "konkur", "label": t(lang, "btn.konkur_course", course=course.name(lang)),
              "note": t(lang, "soon.saved" if konkur_asked else "soon.ask"), "soon": True},
         ],
@@ -146,7 +146,6 @@ def lesson_payload(user_id: int, telegram_language: Optional[str], topic: str) -
         },
         "practice": t(lang, "btn.practice_topic"),
         "tutor": t(lang, "btn.tutor"),
-        "tutor_note": t(lang, "app.in_chat"),
     }
 
 

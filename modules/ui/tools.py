@@ -27,16 +27,17 @@ from telegram.error import BadRequest
 from modules.ai import AIBusy, AILimitReached, AIQuestionTooLong, ask_ai_with_memory, log_ai_error
 from modules.common import LANGUAGES
 from modules.courses import COURSES
-from modules.i18n import local_digits
+from modules.i18n import local_digits, t
 from modules.input_mode import change_input_mode, claim_last_result, get_input_mode, set_input_mode
 from modules.math.plot import create_plot, parse_plot_input
 from modules.math.prompts import math_tutor_prompt
-from modules.math.shared import SolveError, UnsupportedEquation, get_user_level, nice, solve_equation, strip_invisible
+from modules.math.shared import get_user_level, strip_invisible
+from modules.math.solve_result import SOLVE_EXAMPLES, explain_question, solve_result
 from modules.math.topics import TOPIC_LEVEL
 
 from .core import Screen
 from .practice import MATH, back_button, formulas, owner_line, where
-from .premium import limit_text, limit_view
+from .premium import limit_text_for, limit_view
 
 MODES = ("tutor", "solve", "plot")
 # After this long, typed text no longer goes to the tool the student opened.
@@ -44,14 +45,11 @@ MODE_MAX_AGE_SECONDS = 24 * 60 * 60
 # In groups, replies to the newest of these messages count.
 MAX_MESSAGE_IDS = 20
 TUTOR_GENERAL_TOPIC = "math"
-SOLVE_EXAMPLES = ["2x + 5 = 17", "x^2 - 5x + 6 = 0"]
 PLOT_EXAMPLES = ["y = x^2 - 4x + 3", "sin(x)"]
 PLOT_RANGE_EXAMPLE = "y = x^2 range -5 5"
 EXAMPLES = {"solve": SOLVE_EXAMPLES, "plot": PLOT_EXAMPLES}
 EXAMPLE_ICONS = {"solve": "🧮", "plot": "📈"}
 _SUPERSCRIPT = str.maketrans("0123456789", "⁰¹²³⁴⁵⁶⁷⁸⁹")
-# Solver problems that are about how the equation is written: no "Explain" button, but an example.
-SOLVE_ERROR_EXAMPLES = {"two_equals": "", "needs_equals": "2x + 5 = 17", "empty_side": "", "no_x": "3*4 + 2"}
 
 
 def menu_keyboard(screen: Screen) -> InlineKeyboardMarkup:
@@ -78,13 +76,17 @@ def tool_keyboard(screen: Screen, mode: str) -> InlineKeyboardMarkup:
 
 def ai_error_text(screen: Screen, error: Exception) -> str:
     """Translated text for a failed tutor request. Details go to the log, never to the student."""
+    return ai_error_text_for(screen.lang, error)
+
+
+def ai_error_text_for(lang: str, error: Exception) -> str:
+    """ai_error_text in a language (the Mini App's tutor uses it too)."""
     if isinstance(error, AILimitReached):
-        return limit_text(screen)
+        return limit_text_for(lang)
     if isinstance(error, AIQuestionTooLong):
-        return screen.t("ai.too_long", count=local_digits(screen.lang, error.length),
-                        limit=local_digits(screen.lang, error.limit))
+        return t(lang, "ai.too_long", count=local_digits(lang, error.length), limit=local_digits(lang, error.limit))
     log_ai_error(error)
-    return screen.t("ai.busy" if isinstance(error, AIBusy) else "ai.unavailable")
+    return t(lang, "ai.busy" if isinstance(error, AIBusy) else "ai.unavailable")
 
 
 def more_hint(screen: Screen, mode: str) -> str:
@@ -206,34 +208,12 @@ async def tutor_route(screen: Screen, args: List[str]) -> None:
 # ------------------------------------------------------------
 
 def solve_view(screen: Screen, equation: str) -> Tuple[str, Optional[str]]:
-    """The result for the student, and an English summary for the tutor (None: nothing to explain)."""
-    try:
-        result = solve_equation(equation)
-    except UnsupportedEquation:
-        return screen.t("solve.unsupported"), "The bot's solver only handles linear and quadratic equations."
-    except SolveError as error:
-        if error.code not in SOLVE_ERROR_EXAMPLES:
-            return screen.t(f"solve.error.{error.code}"), str(error)
-        example = SOLVE_ERROR_EXAMPLES[error.code]
-        return screen.t(f"solve.error.{error.code}") + ("\n" + formulas(screen, [example], copy=True) if example else ""), None
-    except ValueError:
-        return screen.t("solve.unreadable") + "\n" + formulas(screen, SOLVE_EXAMPLES[:1], copy=True), None
-
-    if result["type"] == "arithmetic":
-        value = nice(result["result"])
-        return screen.t("solve.result") + "\n" + formulas(screen, [f"{equation} = {value}"]), f"Result: {value}"
-    solutions = [f"x = {nice(v)}" for v in result["solutions"]]
-    if result["type"] == "linear":
-        return screen.t("solve.solution") + "\n" + formulas(screen, solutions), "Linear equation: " + ", ".join(solutions)
-    discriminant = nice(result["discriminant"])
-    lines = [screen.t("solve.discriminant"), formulas(screen, [f"Δ = b^2 - 4ac = {discriminant}"])]
-    if solutions:
-        lines += [screen.t("solve.solutions" if len(solutions) > 1 else "solve.solution"), formulas(screen, [", ".join(solutions)])]
-        report = f"Quadratic equation. Discriminant = {discriminant}. Solutions: {', '.join(solutions)}"
-    else:
-        lines.append(screen.t("solve.no_real"))
-        report = f"Quadratic equation. Discriminant = {discriminant}. No real solutions."
-    return "\n".join(lines), report
+    """The result for the student, and an English summary for the tutor (None: nothing to explain).
+    The result itself comes from modules/math/solve_result.py, shared with the Mini App."""
+    result = solve_result(equation)
+    lines = [screen.t(part["text"]) if "text" in part else formulas(screen, part["formulas"], copy=part["copy"])
+             for part in result["parts"]]
+    return "\n".join(lines), result["report"]
 
 
 async def solve_text(screen: Screen, state: Dict, text: str) -> None:
@@ -266,7 +246,7 @@ async def explain_solution(screen: Screen, result_id: str) -> None:
     await screen.answer()  # stop the button's spinner before the slow tutor call
     with suppress(BadRequest):
         await screen.query.edit_message_reply_markup(reply_markup=menu_keyboard(screen))
-    question = f"Explain this math solution step by step. Problem: {last['equation']}\nResult:\n{last['report']}"
+    question = explain_question(last["equation"], last["report"])
     answer = await ask_tutor(screen, TUTOR_GENERAL_TOPIC, question, "solve")
     if answer is None:
         return

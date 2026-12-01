@@ -217,6 +217,18 @@ def reserve_ai_message(user_id: int) -> date:
     return day
 
 
+def ai_messages_today(user_id: int) -> int:
+    """How many tutor messages the student has used today (the Mini App shows how many are left)."""
+    day = _today()
+    if db_configured():
+        with connection() as conn, conn.cursor() as cur:
+            cur.execute("SELECT count FROM darsai_ai_usage WHERE user_id = %s AND day = %s;", (user_id, day))
+            row = cur.fetchone()
+        return int(row[0]) if row else 0
+    with _usage_lock:
+        return _USAGE_FALLBACK.get((user_id, day), 0)
+
+
 def release_ai_message(user_id: int, day: Optional[date]) -> None:
     """Give back a reserved message, e.g. when the AI provider failed."""
     if day is None:

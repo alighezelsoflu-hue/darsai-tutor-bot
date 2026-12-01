@@ -26,8 +26,8 @@ the mockups is a draft.
 |---|---|---|
 | 1 | Reachability test: a read-only 📊 Progress page for testers, with load timings | Live (2026-11-23) |
 | 2 | The app frame (five tabs), 🏠 Today, 👤 Profile | Live for testers (2026-12-01) |
-| 3 | The 📐 Math room, 📘 Learn and ✍️ Practice in the app | Built 2026-12-01 on `app-3-math`; the owner's test next |
-| 4 | 🧑‍🏫 Ask the tutor, 🧮 Solve, 📈 Plot and the toolbox in the app; no hand-offs remain | Planned |
+| 3 | The 📐 Math room, 📘 Learn and ✍️ Practice in the app | Live for testers (PR #13, 2026-12-01) |
+| 4 | 🧑‍🏫 Ask the tutor, 🧮 Solve, 📈 Plot and the toolbox in the app; no hand-offs remain | Built 2026-12-01 on `app-4-tools`; the owner's test next |
 | 5 | 📚 Courses with chapters per grade | Planned |
 | 6 | 🎯 Konkur mock tests (Math first) | Planned |
 
@@ -266,20 +266,141 @@ in formulas; compression on; the font download (done, every file checked against
    question started in the chat and answered in the app.
 3. With the test: every new Persian text in one list.
 
-## Step 4: Ask the tutor, Solve, Plot and the toolbox
+## Step 4: Ask the tutor, Solve, Plot and the toolbox (built)
 
-- **🧑‍🏫 Ask the tutor** (A4): a full chat screen with suggestion chips. Every question goes through
-  `ask_ai_with_memory` (the same daily limit, memory topics and capacity rules: too long, busy, the deadline), with
-  typing dots while waiting, and the daily-limit message with the 💎 Premium picks.
-- **🧮 Solve**: `solve_equation`, the results in the student's language (`SolveError.code`), 🧑‍🏫 Explain step by
-  step (once, `claim_last_result`).
-- **📈 Plot**: the step 4 plan decides between drawing in the page (moved and zoomed with a finger; the server
-  works out the points, because the page never evaluates expressions) and the server's image (`plot.py`, as in
-  the chat).
-- **The toolbox** (C3): a button on every screen opens Ask the tutor, Solve and Plot in a bottom sheet; closing it
-  goes back to the same place (a lesson, or a question with its typed answer). Opened from a lesson or a
-  question, the tutor knows the topic.
-- After step 4 no hand-offs remain: `POST /api/me/handoff` and `ui/miniapp.HANDOFFS` are removed.
+Branch `app-4-tools` from `develop` (step 3, 21dc603). Start building only after step 3 has been checked live, so a
+fix to step 3 doesn't stack under step 4. After step 4 nothing hands off to the chat. No new table, no migration, no
+new setting. The owner approved the plan on 1 December 2026 with all five recommended options (below) and the review
+session's chat checks.
+
+What the build changed from the plan:
+- Each section's styles now load with its script (`sections/math.css`, `sections/tools.css`): with the shared math
+  field in `app.js` the first screen would have been 46 KB. It is 43 KB; Math is 12 KB and the tools 23 KB (script and
+  styles together, budget 30).
+- The math field and its keypad (`app.mathInput`) moved into `app.js`, shared by Practice and Solve (Solve's keypad has
+  `=` in place of the comma).
+- `GET /api/me/tools` gives Solve's and Plot's words and examples and the topics' names (for the toolbox's "About
+  <topic>"), asked for once when the tools first open.
+- The student's own messages are on the right and the tutor's on the left in both languages, as in Telegram.
+
+### What the student sees
+
+- **🧑‍🏫 Ask the tutor** (A4), `#courses/math/tutor[/<topic>]`, without the tab bar: a chat screen.
+  - The header: 🧑‍🏫 Ask the tutor, where the student is (Math › Quadratic equations), and "N questions left today"
+    (hidden when there is no daily limit).
+  - The recent conversation on this topic (the newest 20 messages of the private chat's tutor memory), then the
+    question field and a send button at the bottom. Typing dots while the tutor writes.
+  - Suggestion chips under the newest answer: "Give me another example", "Explain it more simply", "Give me a
+    practice question".
+  - At the daily limit: the chat's limit text, and the 💎 Premium picks for students who haven't picked yet (saved
+    with source `limit`, as in the chat). Too long, busy and unavailable: the chat's translated texts.
+  - A ⋯ menu with 🧹 Clear the tutor's memory (asks first; the same as the chat's ⚙️ Settings).
+- **🧮 Solve**, `#courses/math/solve`: an equation field (the step 3 keypad, with `=`, or the phone's keyboard), the
+  two examples as one-tap chips, and Solve as Telegram's main button. The result in the student's language (Δ and
+  the solutions as formulas); an equation the solver can't take gets the chat's message for it. 🧑‍🏫 Explain step
+  by step asks the tutor once and shows the answer under the result.
+- **📈 Plot**, `#courses/math/plot`: a function field, the examples as chips, Draw as the main button; the graph
+  drawn in the page, with the x range (two fields) and buttons to zoom in, zoom out and move left or right, each of
+  which asks the server for the new range.
+- **The toolbox** (C3): a 🧰 button on 🏠 Today and every 📐 Math screen opens a bottom sheet over the screen: Ask
+  the tutor (about the lesson's or question's topic when there is one), Solve with its field right in the sheet, and
+  Plot. Closing the sheet changes nothing. The tutor and Plot open as screens on top; back returns to the same place,
+  a question keeping its typed answer and tries.
+- Today's tools and the Math room's tiles open these screens; "Opens in the chat" goes away.
+
+### Server
+
+- **`modules/app_tools.py`** (new, no web objects, like `app_math.py`), and routes under `/api/me/` (bodies up to
+  8 KB, because a question may have 1,500 characters). What uses the tutor or changes something counts against
+  the chat's budget ("write"); Solve and Plot change nothing stored and don't use the tutor, so they use the app's
+  read budget (60 in 10 s), where the zoom and move buttons can't crowd out the chat:
+
+  | Route | Budget | What |
+  |---|---|---|
+  | `GET /api/me/tutor?topic=` | read | the conversation on the topic, questions left today, the chips |
+  | `GET /api/me/tools` | read | Solve's and Plot's words and examples, the topics' names |
+  | `POST /api/me/tutor` `{question, topic?}` | write | the answer (waits for it), or limit, too long, busy, unavailable |
+  | `POST /api/me/tutor/clear` `{confirm: true}` | write | 🧹 clear the tutor's memory |
+  | `POST /api/me/solve` `{equation}` | read | the result, or the message for an equation it can't take |
+  | `POST /api/me/solve/explain` `{equation}` | write | 🧑‍🏫 the tutor explains it step by step |
+  | `POST /api/me/plot` `{function, xmin?, xmax?}` | read | the points to draw |
+
+- **The tutor** goes through `ask_ai_with_memory` with `chat_id = user_id`: the private chat's memory, the same
+  daily limit with its refund when a call fails, the same capacity rules (call slots, `AI_DEADLINE_SECONDS`, `AIBusy`,
+  `AIQuestionTooLong`) and the same prompt (`math_tutor_prompt` with the student's level and language). The memory
+  topic is `math`, or the lesson's topic when opened from a lesson, a question, or the toolbox on one (as the chat's
+  📘 Learn does). "Questions left today" reads today's row in `darsai_ai_usage` (a new SELECT, with a PostgreSQL test).
+  The limit text and the error texts move to functions that take the language, so the chat and the app share them
+  (`tools.ai_error_text`, `premium.limit_text`).
+- **One tutor question at a time per student** (per process): a second one while the first is still being answered
+  gets 409 and costs nothing. This is also the guard for 🧑‍🏫 Explain: two quick taps can't spend two questions.
+  The chat's guard (`claim_last_result`) keeps the last result in the chat's input mode, which the app must not
+  touch; one at a time covers the taps without storing anything. The set of students with a question in flight is
+  cleared by `forget_in_process` too.
+- **AI output is untrusted text.** The server splits each answer into blocks: formula lines (no Persian or English
+  words, some math: `=`, digits, operators) and prose. The page renders every block with `textContent`, never as
+  HTML; formula blocks go in their own left-to-right box, prose lines get `dir="auto"`. The history shows the
+  English prompt of an earlier Explain as "🧑‍🏫 Explain step by step: <the equation>".
+- **Solve**: `solve_equation`, with the result built by one function shared with the chat (`solve_view` moves out of
+  `ui/tools.py` into a module without Telegram that returns texts and formula lines; the chat formats them as
+  today). Several lines: the chat's "one per message". Explain re-solves the equation on the server and asks the
+  tutor the chat's question (memory topic `math`), so the page never sends a "result" of its own.
+- **Plot: points from the server, drawn in the page** (recommended): the server parses with `parse_plot_input` and
+  `Expression` (the page never evaluates anything) and returns at most 400 points, rounded to 4 significant
+  figures, with gaps where the function isn't defined, and the y range (`padded_range`). The range is limited as in
+  the chat (start below end, at most 10,000 wide). The page draws an SVG: the axes, light grid lines, the curve, and
+  the function as a formula. A server image (`create_plot`, as in the chat) would have to be fetched with the
+  Authorization header and shown through a blob URL (a CSP change), and is heavier on slow connections.
+- **Hand-offs removed**: `POST /api/me/handoff`, `ui/miniapp.HANDOFFS`, `handoff()` and `HandoffFailed` go, with
+  their texts (`app.in_chat`, `app.sent`, `app.need_chat`) and tests. A page still open from before the deploy gets
+  404 and "Something went wrong"; opening the app again loads the new page. `bind()` and `on_bot_loop` stay (🗑
+  Delete my data and the 📚 button use them).
+- **The chat's input mode**: the app's tools never set or read it. Practice in the app keeps the shared rule from
+  step 3 (a new question closes the chat's open tool), because it is the chat's rule.
+
+### Page code and size
+
+- `webapp/sections/tools.js` (the tutor, Solve, Plot and the toolbox sheet) loads the first time a tool or the 🧰
+  button opens; it may become two files (`tutor.js`, `tools.js`) if it passes the 30 KB budget. The 🧰 button
+  itself is a few lines in `app.js`. The first screen stays within 45 KB (36 KB now).
+- The keypad moves from `math.js` to a small shared part, so Solve and Practice use the same one.
+
+### Tests
+
+- The tutor with the provider mocked: an answer saved in the private chat's memory and shown in the history; the
+  daily limit and the Premium picks with source `limit`; a failed call gives the question back; too long, busy,
+  unavailable in both languages; one at a time (409, nothing charged); the answer's text never put into HTML
+  (`<b>` and `<script>` come back as text blocks); 🧹 clearing.
+- Solve: results and every error in both languages, several lines, Explain asking the tutor once.
+- Plot: the points, the caps (400 points, the range), gaps, unreadable input.
+- The page: the toolbox keeps the route and the typed answer; the section within budget; no `innerHTML` in the
+  section scripts (a test checks the source).
+- The hand-off route and texts gone; `"tutor"`, `"solve"`, `"plot"` no longer set the chat's input mode.
+- `test_postgres`: the new SELECT of today's usage. No load test: nothing every update runs through changes.
+
+### Testing order
+
+Step 4 also changes chat code every student uses (`solve_view` moves out of `ui/tools.py`; `ai_error_text` and
+`limit_text` take the language). The chat's tests stay unchanged and passing as proof that the chat behaves as
+before, and because the owner tests on the live bot, the chat is checked there first:
+
+1. Right after the deploy, in the chat: 🧮 Solve with a linear equation, a quadratic and one it can't take (e.g.
+   x³ = 8), then 🧑‍🏫 Explain step by step, and the tutor's daily-limit message if a test account can reach it.
+2. Then the app, testers only: the tutor (a question, the chips, the limit if possible),
+   Solve and Explain, Plot and its range, the toolbox from a lesson and from a question with a typed answer, and a
+   tutor question in the app followed by one in the chat (the same memory).
+3. With the test: every new Persian text in one list (the tutor screen, the chips, Solve, Plot, the toolbox: about
+   20).
+
+### The owner's decisions (all as recommended)
+
+1. **The chips** are fixed texts sent as the student's message (shown in the conversation and saved in the memory like
+   any question), each using one of the day's questions, shown under the newest answer.
+2. **Plot** is drawn in the page from the server's points, moved and zoomed with buttons that redraw from the server
+   (finger drag and pinch later, if wanted).
+3. **No "Recent"** in the toolbox: nothing new is stored anywhere.
+4. **The 🧰 button** is on 🏠 Today and every 📐 Math screen (not on the tools' own screens).
+5. **🧹 Clear the tutor's memory** clears every topic, like the chat's Settings.
 
 ## Step 5: courses and chapters
 

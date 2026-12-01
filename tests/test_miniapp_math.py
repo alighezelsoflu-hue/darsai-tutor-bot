@@ -109,7 +109,7 @@ class RoomTests(AppTestCase):
         self.assertEqual(room["suggested"], {"topic": "quadratics", "title": "⭐ Suggested next", "name": "Quadratic equations",
                                              "difficulty": "🟢 Easy", "button": "▶️ Practice: Quadratic equations"})
         self.assertEqual([tile["id"] for tile in room["tiles"]], ["learn", "practice", "tutor", "solve", "plot", "konkur"])
-        self.assertEqual([tile["id"] for tile in room["tiles"] if tile.get("chat")], ["tutor", "solve", "plot"])
+        self.assertEqual(room["tiles"][2], {"id": "tutor", "label": "🧑‍🏫 Ask the tutor", "note": "Explains it step by step"})
         self.assertEqual(room["topics"][0], {"id": "algebra", "name": "Equations with brackets", "percent": 18,
                                              "detail": "18% · ✅ 1 · ❌ 0"})
         self.assertEqual(room["topics"][1]["detail"], "Not started yet")
@@ -318,7 +318,9 @@ class PageTests(AppTestCase):
         first = sum(len(self.client.get(path).content) for path in ("/app", "/app/app.js", "/app/app.css"))
         self.assertLessEqual(first, 45 * 1024, "the first screen")
         for script in SECTIONS_DIR.glob("*.js"):
-            self.assertLessEqual(script.stat().st_size, 30 * 1024, script.name)
+            styles = script.with_suffix(".css")
+            self.assertTrue(styles.exists(), f"{script.stem}: its styles load with it")
+            self.assertLessEqual(script.stat().st_size + styles.stat().st_size, 30 * 1024, script.name)
         fonts = sum(path.stat().st_size for path in FONTS_DIR.glob("*.woff2"))
         self.assertLessEqual(fonts, 50 * 1024, "the font")
 
@@ -329,15 +331,20 @@ class PageTests(AppTestCase):
             code = re.sub(r'"(?:[^"\\]|\\.)*"|/\*.*?\*/|//[^\n]*', "", source, flags=re.S)
             for pattern in (r"=>", r"\blet\b", r"\bconst\b", "`", r"\bclass\b", r"\.\.\."):
                 self.assertIsNone(re.search(pattern, code), f"{path.name}: {pattern}")
-            self.assertIsNone(re.search(r"https?://", source), path.name)
+            # The SVG namespace only names the standard: nothing is loaded from it.
+            self.assertIsNone(re.search(r"https?://", source.replace('"http://www.w3.org/2000/svg"', "")), path.name)
+            self.assertNotIn("innerHTML", source, f"{path.name}: text only (the tutor's answers are untrusted)")
 
-    def test_the_section_script(self):
-        response = self.client.get("/app/sections/math.js")
-        self.assertEqual(response.status_code, 200)
-        self.assertIn("javascript", response.headers["content-type"])
-        self.assertIn("default-src 'none'", response.headers["content-security-policy"])
+    def test_the_section_files(self):
+        for name in ("math", "tools"):
+            script, styles = self.client.get(f"/app/sections/{name}.js"), self.client.get(f"/app/sections/{name}.css")
+            self.assertEqual((script.status_code, styles.status_code), (200, 200), name)
+            self.assertIn("javascript", script.headers["content-type"])
+            self.assertIn("text/css", styles.headers["content-type"])
+            self.assertIn("default-src 'none'", script.headers["content-security-policy"])
         for name in ("nope", "..%2Fapp", "math.js"):
             self.assertEqual(self.client.get(f"/app/sections/{name}.js").status_code, 404, name)
+            self.assertEqual(self.client.get(f"/app/sections/{name}.css").status_code, 404, name)
 
     def test_the_font_and_its_licence(self):
         policy = self.client.get("/app").headers["content-security-policy"]

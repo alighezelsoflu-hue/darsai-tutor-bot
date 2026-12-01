@@ -2,14 +2,13 @@
 
     GET  /app                 the page (webapp/index.html, with the app.* texts of both languages filled in)
     GET  /app/app.js, app.css its script and styles
-    GET  /app/sections/<name>.js  a section's script, loaded the first time the section opens (📐 Math: math.js)
+    GET  /app/sections/<name>.js, .css  a section's script and styles, loaded the first time it opens (math, tools)
     GET  /app/fonts/<file>    the Persian font (Vazirmatn, with its licence OFL.txt), cached for a year
     GET  /api/me              everything the app's five tabs show (modules/app_views.py); notes the student as active
     GET  /api/me/progress     the student's progress (step 1's page)
     POST /api/me/settings     👤 Profile: {"name": "language" | "level", "value": …}
     POST /api/me/premium      💎 Premium: {"choice": …, "picked": true | false}
     POST /api/me/notify       🔔 Notify me: {"course": …}
-    POST /api/me/handoff      open a tool in the private chat (until step 4): {"action": "tutor" | "solve" | "plot", "topic"?}
     POST /api/me/delete       🗑 Delete my data: {"confirm": true}
     GET  /api/me/math         📐 the Math room (also the Learn and Practice lists) (modules/app_math.py)
     GET  /api/me/math/lesson/<topic>        📘 a lesson
@@ -18,6 +17,13 @@
     POST /api/me/math/practice/answer       {"id", "answer"}: unreadable, one more try, or the result
     POST /api/me/math/practice/hint         {"id"}: 💡 the next step's instruction
     POST /api/me/math/practice/solution     {"id"}: 💡 Show solution (counted as missed)
+    GET  /api/me/tutor?topic=  🧑‍🏫 the tutor: the conversation on the topic, questions left today (modules/app_tools.py)
+    POST /api/me/tutor        {"question", "topic"?}: the answer (waits for it), or the limit, too long, busy
+    POST /api/me/tutor/clear  {"confirm": true}: 🧹 clear the tutor's memory (every topic)
+    GET  /api/me/tools        🧮 Solve's and 📈 Plot's words and examples
+    POST /api/me/solve        {"equation"}: the result
+    POST /api/me/solve/explain  {"equation"}: 🧑‍🏫 the tutor explains it step by step
+    POST /api/me/plot         {"function", "xmin"?, "xmax"?}: the points to draw
     POST /api/miniapp/ping    the page's load timings
 
 Every /api route takes the student from Telegram's signed launch data only (miniapp.check_init_data), sent as
@@ -25,7 +31,8 @@ Every /api route takes the student from Telegram's signed launch data only (mini
 student's speed limit (modules/ratelimit.py) and answers 429 over it. The /api/me routes are for whoever may use
 the app (miniapp.allowed: the testers, or everyone with MINIAPP_FOR_EVERYONE), others get 403 and lose the 📚 menu
 button. Changes answer with the whole GET /api/me payload. A practice answer, hint or solution for a question that
-was finished or replaced meanwhile (in the chat, or by another tap) gets 409. The page loads nothing from other
+was finished or replaced meanwhile (in the chat, or by another tap) gets 409, and so does a tutor question while
+the student's previous one is still being answered. Nothing hands off to the chat. The page loads nothing from other
 hosts (many may be blocked in Iran): no CDN, no Google Fonts, no telegram.org script; its Persian font comes from
 here. The headers allow only this server (Content-Security-Policy), and only Telegram's web version may embed the
 page. CompressPages gzips the page's files and the API's answers (main.py adds it).
@@ -43,8 +50,9 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from starlette.middleware.gzip import GZipMiddleware
 
 import config
-from modules import app_math, app_views, ratelimit, stats
+from modules import app_math, app_tools, app_views, ratelimit, stats
 from modules.app_math import QuestionOver
+from modules.app_tools import TutorBusy
 from modules.app_views import BadChange, language_of, progress_payload
 from modules.math.topics import TOPIC_LEVEL
 from modules.i18n import STRINGS, UI_LANGUAGES, t
@@ -59,6 +67,7 @@ SECTIONS_DIR = WEBAPP_DIR / "sections"
 FONTS_DIR = WEBAPP_DIR / "fonts"
 MAX_PING_BYTES = 4096
 MAX_CHANGE_BYTES = 1024
+MAX_QUESTION_BYTES = 8192  # a tutor question may have AI_MAX_QUESTION_CHARS (1,500) Persian characters
 CONTENT_SECURITY_POLICY = (
     "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; "
     "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self' https://web.telegram.org"
@@ -99,6 +108,7 @@ async def app_styles() -> FileResponse:
 
 
 SECTIONS = frozenset(path.stem for path in SECTIONS_DIR.glob("*.js"))
+SECTION_STYLES = frozenset(path.stem for path in SECTIONS_DIR.glob("*.css"))
 
 
 @router.get("/app/sections/{name}.js")
@@ -107,6 +117,14 @@ async def section_script(name: str) -> FileResponse:
     if name not in SECTIONS:
         raise HTTPException(status_code=404, detail="No such section.")
     return FileResponse(SECTIONS_DIR / f"{name}.js", media_type="text/javascript; charset=utf-8", headers=HEADERS)
+
+
+@router.get("/app/sections/{name}.css")
+async def section_styles(name: str) -> FileResponse:
+    """A section's styles, loaded with its script."""
+    if name not in SECTION_STYLES:
+        raise HTTPException(status_code=404, detail="No such section.")
+    return FileResponse(SECTIONS_DIR / f"{name}.css", media_type="text/css; charset=utf-8", headers=HEADERS)
 
 
 # The font files carry a part of their git blob sha in their name, so a new version gets a new address.
@@ -254,8 +272,11 @@ async def change_pick(request: Request, student: Dict = Depends(api_student("wri
     picked = payload.get("picked")
     if not isinstance(picked, bool):
         raise HTTPException(status_code=400, detail="picked must be true or false.")
+    source = payload.get("source", "app")  # "limit": under the tutor's daily-limit message
+    if not isinstance(source, str):
+        raise HTTPException(status_code=400, detail="source must be text.")
     lang = await student_language(student)
-    await apply(app_views.change_pick, student["user_id"], text_value(payload, "choice"), picked, lang)
+    await apply(app_views.change_pick, student["user_id"], text_value(payload, "choice"), picked, lang, source)
     return await me_response(student)
 
 
@@ -265,27 +286,6 @@ async def ask_notice(request: Request, student: Dict = Depends(api_student("writ
     lang = await student_language(student)
     await apply(app_views.ask_notice, student["user_id"], text_value(payload, "course"), lang)
     return await me_response(student)
-
-
-# What a failed hand-off answers: the student hasn't started the bot (or blocked it), Telegram failed, no bot here.
-HANDOFF_ERRORS = {"chat": 409, "telegram": 502, "unavailable": 503}
-
-
-@router.post("/api/me/handoff")
-async def handoff(request: Request, student: Dict = Depends(api_student("write"))) -> JSONResponse:
-    payload = await read_json(request, MAX_CHANGE_BYTES)
-    action = text_value(payload, "action")
-    if action not in miniapp_ui.HANDOFFS:
-        raise HTTPException(status_code=400, detail=f"Unknown action: {action!r}")
-    topic = payload.get("topic") or ""
-    if topic and (action != "tutor" or topic not in TOPIC_LEVEL):
-        raise HTTPException(status_code=400, detail=f"Unknown topic: {topic!r}")
-    lang = await student_language(student)
-    try:
-        await miniapp_ui.handoff(student["user_id"], action, lang, topic)
-    except miniapp_ui.HandoffFailed as error:
-        raise HTTPException(status_code=HANDOFF_ERRORS[error.code], detail=error.code)
-    return JSONResponse({"ok": True}, headers=HEADERS)
 
 
 @router.post("/api/me/delete")
@@ -369,3 +369,71 @@ async def practice_hint(request: Request, student: Dict = Depends(api_student("w
 async def practice_solution(request: Request, student: Dict = Depends(api_student("write"))) -> JSONResponse:
     payload = await read_json(request, MAX_CHANGE_BYTES)
     return await math_response(app_math.give_up, student["user_id"], student["language_code"], text_value(payload, "id"))
+
+
+# ------------------------------------------------------------
+# /api/me/tutor, /solve, /plot: 🧑‍🏫 🧮 📈 (modules/app_tools.py)
+# ------------------------------------------------------------
+
+async def tool_response(work) -> JSONResponse:
+    """work: a coroutine. The tutor's run on the bot's event loop, where its shared HTTP client and call slots are
+    (run_local.py serves the app from another thread)."""
+    try:
+        payload = await miniapp_ui.on_bot_loop(work)
+    except BadChange as error:
+        raise HTTPException(status_code=400, detail=str(error))
+    except TutorBusy:
+        raise HTTPException(status_code=409, detail="busy")
+    return JSONResponse(payload, headers=HEADERS)
+
+
+def optional_text(payload: Dict, name: str) -> str:
+    value = payload.get(name) or ""
+    if not isinstance(value, str):
+        raise HTTPException(status_code=400, detail=f"{name} must be text.")
+    return value
+
+
+@router.get("/api/me/tutor")
+async def tutor_screen(topic: str = "", student: Dict = Depends(api_student("read"))) -> JSONResponse:
+    return await math_response(app_tools.tutor_payload, student["user_id"], student["language_code"], topic)
+
+
+@router.post("/api/me/tutor")
+async def tutor_ask(request: Request, student: Dict = Depends(api_student("write"))) -> JSONResponse:
+    payload = await read_json(request, MAX_QUESTION_BYTES)
+    return await tool_response(app_tools.ask(student["user_id"], student["language_code"], text_value(payload, "question"),
+                                             optional_text(payload, "topic")))
+
+
+@router.post("/api/me/tutor/clear")
+async def tutor_clear(request: Request, student: Dict = Depends(api_student("write"))) -> JSONResponse:
+    payload = await read_json(request, MAX_CHANGE_BYTES)
+    if payload.get("confirm") is not True:
+        raise HTTPException(status_code=400, detail="Not confirmed.")
+    return await math_response(app_tools.clear, student["user_id"], student["language_code"])
+
+
+@router.get("/api/me/tools")
+async def tools_words(student: Dict = Depends(api_student("read"))) -> JSONResponse:
+    return await math_response(app_tools.tools_payload, student["user_id"], student["language_code"])
+
+
+# Solve and Plot change nothing stored and don't use the tutor: the read budget, so zooming can't crowd out the chat.
+@router.post("/api/me/solve")
+async def solve(request: Request, student: Dict = Depends(api_student("read"))) -> JSONResponse:
+    payload = await read_json(request, MAX_CHANGE_BYTES)
+    return await math_response(app_tools.solve, student["user_id"], student["language_code"], text_value(payload, "equation"))
+
+
+@router.post("/api/me/solve/explain")
+async def solve_explain(request: Request, student: Dict = Depends(api_student("write"))) -> JSONResponse:
+    payload = await read_json(request, MAX_CHANGE_BYTES)
+    return await tool_response(app_tools.explain(student["user_id"], student["language_code"], text_value(payload, "equation")))
+
+
+@router.post("/api/me/plot")
+async def plot(request: Request, student: Dict = Depends(api_student("read"))) -> JSONResponse:
+    payload = await read_json(request, MAX_CHANGE_BYTES)
+    return await math_response(app_tools.plot, student["user_id"], student["language_code"], text_value(payload, "function"),
+                               payload.get("xmin"), payload.get("xmax"))
