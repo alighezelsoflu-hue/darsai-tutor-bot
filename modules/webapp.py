@@ -10,6 +10,7 @@
     POST /api/me/premium      💎 Premium: {"choice": …, "picked": true | false}
     POST /api/me/notify       🔔 Notify me: {"course": …}
     POST /api/me/delete       🗑 Delete my data: {"confirm": true}
+    POST /api/me/setup        the welcome's last answer: {"course"} (setup is done; a 🔜 course saves 🔔 Notify me)
     GET  /api/me/math         📐 the Math room (also the Learn and Practice lists) (modules/app_math.py)
     GET  /api/me/math/lesson/<topic>        📘 a lesson
     POST /api/me/math/practice/open         ✍️ a topic's practice: {"topic"}: the unfinished question in it, else a new one
@@ -55,6 +56,7 @@ import config
 from modules import app_math, app_tools, app_views, ratelimit, stats
 from modules.app_math import QuestionOver
 from modules.app_tools import TutorBusy
+from modules.activity import valid_source
 from modules.app_views import BadChange, language_of, progress_payload
 from modules.math.topics import TOPIC_LEVEL
 from modules.i18n import STRINGS, UI_LANGUAGES, t
@@ -277,7 +279,18 @@ async def student_language(student: Dict) -> str:
 
 @router.get("/api/me")
 async def me(student: Dict = Depends(api_student("read"))) -> JSONResponse:
-    await stats.mark_seen(student["user_id"])  # opening the app counts as using DarsAI today
+    # Opening the app counts as using DarsAI today. A new student who came through an app link
+    # (t.me/<bot>?startapp=<source>) gets that source, like a /start link's (activity.valid_source).
+    await stats.mark_seen(student["user_id"], valid_source(student.get("start_param")))
+    return await me_response(student)
+
+
+@router.post("/api/me/setup")
+async def finish_welcome(request: Request, student: Dict = Depends(api_student("write"))) -> JSONResponse:
+    """The app's welcome: the last answer (the first course). Language and grade go through /api/me/settings."""
+    payload = await read_json(request, MAX_CHANGE_BYTES)
+    lang = await student_language(student)
+    await apply(app_views.finish_welcome, student["user_id"], text_value(payload, "course"), lang)
     return await me_response(student)
 
 

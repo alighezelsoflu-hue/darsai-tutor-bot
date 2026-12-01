@@ -51,3 +51,15 @@ plan has **1 manual snapshot**. Anything older than the window can only come bac
 - [ ] Optional: an OpenRouter key for the backup AI provider (Phase 1, step 8).
 - [ ] The GDPR question for someone qualified (many students are minors, the bot is run from Europe, tutor
   questions go to a US company): see `docs/data-inventory.md`.
+
+## At the Mini App's launch (with `MINIAPP_FOR_EVERYONE`)
+
+Turn these on together: until `MINIAPP_FOR_EVERYONE` is on, everyone but the testers would see "not available yet".
+
+1. On Render, set `MINIAPP_FOR_EVERYONE=true` in the service's Environment settings (the bot restarts).
+2. In Telegram, open @BotFather and send /mybots.
+3. Choose the DarsAI bot, then Bot Settings, then Configure Mini App, then Enable Mini App.
+4. Send the app's address: the same as `MINIAPP_URL` (for the live bot, the Render address followed by /app).
+5. The bot's profile then shows an "Open app" button, and links like `t.me/<bot username>?startapp=<source>`
+   open the app straight away; `<source>` follows the start-link rules (letters, digits, _ and -, at most 64) and
+   `/stats` counts new students per source. BotFather's menu names can differ slightly between versions.

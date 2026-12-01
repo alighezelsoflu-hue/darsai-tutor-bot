@@ -575,6 +575,9 @@
     if (!data) return;
     setLanguage(data.lang);
     var parts = route().split("/"), tab = parts[0], sub = parts[1] || "";
+    // A new student answers the welcome's three questions first (sections/welcome.js); afterwards it's gone.
+    var welcome = data.setup_done === false;
+    if (welcome !== (tab === "welcome")) return window.location.replace("#" + (welcome ? "welcome" : "today"));
     var live = tab === "courses" && course(sub) && course(sub).live;
     if (stale && !live) return refresh();
     main.textContent = "";
@@ -586,7 +589,10 @@
     if (live && sub === "math" && !tool) add(bar, toolboxButton(parts));  // Today has it in its hero
     if (bar.firstChild) add(main, bar);
     drawTabs(tab);
-    if (live) section(sub, parts.slice(2));
+    if (tab === "welcome") {
+      tabs.hidden = true;
+      section("welcome", parts.slice(1));
+    } else if (live) section(sub, parts.slice(2));
     else if (tab === "courses" || tab === "konkur" || tab === "progress" || tab === "profile") section("me", parts);
     else today();
     footer.hidden = tab !== "today";

@@ -8,7 +8,9 @@ first (ui/setup.py).
 import asyncio
 from typing import List, Tuple
 
-from telegram import InlineKeyboardMarkup, Update
+from typing import Optional
+
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update, WebAppInfo
 from telegram.ext import ContextTypes
 
 from config import BOT_NAME
@@ -17,11 +19,13 @@ from modules.i18n import LANGUAGE_NAMES, UI_LANGUAGES, level_label, local_digits
 from modules.input_mode import clear_input_mode
 from modules.math.shared import get_user_level, set_user_level
 from modules.math.topics import LEVEL_ORDER
+from modules.miniapp import allowed
 from modules.student import get_student, set_language
 
 from . import setup
 from .core import Screen, menu_reply_keyboard
 from .courses import continue_target, course_grid
+from .miniapp import app_url
 from .practice import topic_name
 
 
@@ -29,11 +33,21 @@ from .practice import topic_name
 # Home
 # ------------------------------------------------------------
 
+def app_button(screen: Screen) -> Optional[InlineKeyboardButton]:
+    """📚 Open DarsAI (opens the Mini App), for students it is open to (miniapp.allowed), in private chats."""
+    url = app_url()
+    if not screen.private or not url or not allowed(screen.user_id):
+        return None
+    return InlineKeyboardButton(screen.t("btn.open_darsai"), web_app=WebAppInfo(url=url))
+
+
 def home_keyboard(screen: Screen, continuing: bool, topic: str) -> InlineKeyboardMarkup:
     s = screen
     label = s.t("btn.continue_named" if continuing else "btn.start_named", topic=topic_name(s, topic))
+    app = app_button(s)
     return s.keyboard(
-        [[s.button(label, "cont")]]
+        ([[app]] if app else [])
+        + [[s.button(label, "cont")]]
         + course_grid(s, "c")
         + [[s.button(s.t("btn.progress"), "prog"), s.button(s.t("btn.premium"), "prem"), s.button(s.t("btn.settings"), "set")]]
     )
@@ -68,7 +82,12 @@ async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
     if screen.private:
         saved = await asyncio.to_thread(get_student, screen.user_id)
         if not saved["setup_done"]:
-            await setup.ask_language(screen)
+            app = app_button(screen)
+            if app:
+                # The app is open to them: the welcome (language, grade, first course) happens there.
+                await setup.app_welcome(screen, app)
+            else:
+                await setup.ask_language(screen)
             return
         await setup.keyboard_brought(screen.user_id, saved["keyboard_version"])
         # A separate message, because one message can't carry both the bottom keyboard and inline buttons.

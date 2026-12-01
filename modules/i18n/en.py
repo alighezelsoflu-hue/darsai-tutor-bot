@@ -19,6 +19,7 @@ STRINGS = {
     "setup.level": "Step 2 of 3\n🎓 What do you study right now?\nLessons and questions follow this. You can change it any time.",
     "setup.course": "Step 3 of 3\n📚 What do you want to start with?",
     "setup.done": "✅ All set! At the bottom, 🏠 Menu opens the home screen and ▶️ Continue takes you back to where you were.",
+    "start.app_welcome": "👋 Welcome to {bot} 🎓\nNot just answers. Real learning.\n\nOpen the app: choose your language and your grade, and start practising right away.",
 
     # Course hubs (the course names are in modules/courses.py)
     "hub.mastery": "📊 Mastery {bar} {percent}%",
@@ -72,6 +73,8 @@ STRINGS = {
     "btn.practice_named": "✍️ Practice: {topic}",
     "btn.learn_topics": "📚 Lessons",
     "btn.explain": "🧑‍🏫 Explain step by step",
+    "btn.open_darsai": "📚 Open DarsAI",
+    "btn.setup_chat": "Continue in the chat",
 
     # Settings
     "settings.text": "⚙️ Settings\n\nLanguage: {language}\nLevel: {level}",
@@ -180,6 +183,15 @@ STRINGS = {
     "app.gain": "+{gain}%",
     "app.streak_short": "{days} days",
     "app.streak_short_one": "{days} day",
+    # Plan B: the welcome in the app (sections/welcome.js).
+    "app.welcome_title": "Welcome to DarsAI",
+    "app.welcome_tagline": "Not just answers. Real learning.",
+    "app.welcome_step": "Step {n} of 3",
+    "app.welcome_language": "Which language do you prefer?",
+    "app.welcome_level": "What do you study right now?",
+    "app.welcome_level_hint": "Lessons and questions follow this. You can change it any time.",
+    "app.welcome_course": "What do you want to start with?",
+    "app.welcome_course_hint": "Math is ready. For the others, we'll tell you when they're ready.",
 
     # Practice topics and difficulty
     "topic.linear_equations": "Linear equations",

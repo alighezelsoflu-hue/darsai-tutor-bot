@@ -29,7 +29,7 @@ the mockups is a draft.
 | 3 | The 📐 Math room, 📘 Learn and ✍️ Practice in the app | Live for testers (PR #13, 2026-12-01) |
 | 4 | 🧑‍🏫 Ask the tutor, 🧮 Solve, 📈 Plot and the toolbox in the app; no hand-offs remain | Live for testers (PR #14; iPhone back fix PR #15) |
 | A | The night-sky look (option 2 of the visual style) | Built 2026-12-01 on `app-style`; the owner's test next |
-| B | The welcome in the app (language, grade, first course) and a faster start | Planned after A: plan below, waiting for the owner's OK |
+| B | The welcome in the app (language, grade, first course) and a faster start | Built 2026-12-01 on `app-welcome`; the owner's test next |
 | 5 | 📚 Courses with chapters per grade | Planned |
 | 6 | 🎯 Konkur mock tests (Math first) | Planned |
 
@@ -503,10 +503,17 @@ Gzipped, the first screen is about a third of that.
   with reduced motion; I compare them with S2-Today, S2-Result and S2-TutorDark.
 - The owner's check on the live bot (testers): light and dark on iPhone and Android.
 
-## Plan B: the welcome in the app, and a faster start (plan, after A)
+## Plan B: the welcome in the app, and a faster start (built)
 
 The owner's words: new students should go straight to the app after Start, quickly, and choose the language and
-the grade there too. Built after A, in the new look. Branch `app-welcome` from `develop`.
+the grade there too. Built after A, in the new look. Branch `app-welcome` from `develop`. The owner answered the four
+decisions below on 1 December 2026 ("Yes, all four": the recommended options).
+
+As built: the welcome is a section of its own (`sections/welcome.js`, loaded only for new students), on the routes
+`#welcome`, `#welcome/level` and `#welcome/course`; the app sends a student whose data says `setup_done: false` there
+and everyone else away from it. The chat's setup shows a 🔜 course's screen with 🔔 Notify me rather than saving it;
+the app saves the notice straight away, because the student lands on 🏠 Today (decision 2), and says so with the
+"I'll tell you when it's ready" toast. The BotFather steps are in `docs/operations-checklist.md`.
 
 ### 1. The welcome in the app
 
@@ -582,16 +589,13 @@ the grade there too. Built after A, in the new look. Branch `app-welcome` from `
 - The owner's test: their test account becomes new with 🗑 Delete my data, then /start, the welcome and Today, on
   iPhone and on Android.
 
-### For the owner to decide (before B is built)
+### The owner's decisions (all as recommended)
 
-1. **Permission to message** (section 4): ask at the end of the welcome now, or (recommended) in step 10 with the
-   reminders.
-2. **After the welcome**: Today (recommended: the student sees the whole app at once), or straight into the course
-   they picked.
-3. **The /start welcome's words** for a new student (Persian and English), and the two buttons' labels: I'll
-   propose them with the build, for the owner to change before anyone sees them.
-4. **Which students get the app welcome on /start**: every new student the app is open to (recommended), or only
-   those who came through a link.
+1. **Permission to message**: not asked now; asked in step 10, with the reminders.
+2. **After the welcome**: 🏠 Today.
+3. **The /start welcome's words** and the two buttons' labels: drafted with the build (`start.app_welcome`,
+   `btn.open_darsai`, `btn.setup_chat`), for the owner to change before anyone sees them.
+4. **Who gets the app welcome on /start**: every new student the app is open to (`miniapp.allowed`).
 
 ## Step 5: courses and chapters
 
