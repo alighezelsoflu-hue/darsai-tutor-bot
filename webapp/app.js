@@ -3,9 +3,11 @@
  *
  * No telegram-web-app.js (telegram.org may be blocked where students are): the launch parameters come from the
  * page address (tgWebAppData, tgWebAppPlatform, tgWebAppThemeParams), and events go both ways through Telegram's
- * documented channel (TelegramWebviewProxy.postEvent, external.notify, or postMessage to the parent frame;
- * Telegram.WebView.receiveEvent or "message" events back). The page works without them too: then its own
- * buttons stand in for Telegram's main and back buttons.
+ * documented channel (TelegramWebviewProxy.postEvent, external.notify, or postMessage to the parent frame; events
+ * back through Telegram.WebView.receiveEvent (Android), TelegramGameProxy.receiveEvent (iOS and macOS) or
+ * "message" events (the web version)). The page's own ‹ Back link and main-action button stay until the first
+ * event comes back, so a client that takes our events but sends none (an unofficial one, say) never leaves the
+ * student stuck; then Telegram's buttons take over.
  *
  * One request when the app opens (GET /api/me) gives every tab; each change answers with the same data. The
  * page's own words are the app.* texts in index.html; the bot's words come with the data. Old phones: ES5 only.
@@ -89,14 +91,28 @@
     else postEvent("web_app_trigger_haptic_feedback", { type: "notification", notification_type: kind });
   }
 
+  // An event from Telegram. The first one shows that the channel works both ways: from then on the page's own
+  // back link and main button are hidden (the "telegram-buttons" class) and Telegram's are the ones to press.
+  var heard = false;
+
   function receiveEvent(type, data) {
+    if (typeof data === "string") {
+      try { data = JSON.parse(data); } catch (e) { data = null; }
+    }
+    if (!heard) {
+      heard = true;
+      document.documentElement.className = "telegram-buttons";
+    }
     if (type === "theme_changed" && data) applyTheme(data.theme_params);
-    else if (type === "main_button_pressed" && mainAction && !busy) mainAction();
+    else if (type === "main_button_pressed") runMain();
     else if (type === "back_button_pressed") goBack();
   }
   window.Telegram = window.Telegram || {};
   window.Telegram.WebView = window.Telegram.WebView || {};
-  window.Telegram.WebView.receiveEvent = receiveEvent;
+  window.Telegram.WebView.receiveEvent = receiveEvent;  // Android
+  window.TelegramGameProxy = window.TelegramGameProxy || {};
+  window.TelegramGameProxy.receiveEvent = receiveEvent;  // iOS and macOS
+  window.TelegramGameProxy_receiveEvent = receiveEvent;
   window.addEventListener("message", function (event) {
     if (event.source !== window.parent) return;  // only Telegram's frame around the app may send events
     try {
@@ -155,7 +171,7 @@
     toastTimer = setTimeout(function () { box.hidden = true; }, 2600);
   }
 
-  // ---- Telegram's main and back buttons (the page's own buttons without a bridge) ----
+  // ---- Telegram's main and back buttons (and the page's own, until Telegram's are known to work) ----
   var mainAction = null, mainLabel = "", mainDanger = false;
 
   function setMainButton(action, label, danger) {
@@ -173,10 +189,20 @@
     postEvent("web_app_setup_main_button", setup);
   }
 
-  // The screen's one main action: Telegram's main button, or a button at the end of the screen.
+  // The screen's one main action: Telegram's main button, and the page's own button at the end of the screen until
+  // Telegram's is known to work (an event came back). Both run runMain(), so one tap runs it once.
   function primary(label, action, danger) {
     setMainButton(action, label, danger);
-    return bridge ? null : button(label, danger ? "wide danger" : "wide", action);
+    return button(label, (danger ? "wide danger" : "wide") + " own-main", runMain);
+  }
+
+  var lastMain = 0;
+
+  function runMain() {
+    var now = new Date().getTime();
+    if (!mainAction || busy || now - lastMain < 700) return;
+    lastMain = now;
+    mainAction();
   }
 
   function setBackButton(visible) {
@@ -218,7 +244,12 @@
     window.location.hash = to;
   }
 
+  var lastBack = 0;
+
   function goBack() {
+    var now = new Date().getTime();
+    if (now - lastBack < 500) return;  // the page's ‹ Back and Telegram's back arrow, both pressed
+    lastBack = now;
     if (overlayClose) return overlayClose();
     var parts = route().split("/");
     if (parts.length < 2) return;
@@ -571,7 +602,7 @@
     setBackButton(!!sub);
     var tool = parts[2] === "tutor" || parts[2] === "solve" || parts[2] === "plot";
     var bar = element("div", "topbar");
-    if (sub && !bridge) add(bar, button("‹ " + t("app.back"), "link", goBack));
+    if (sub) add(bar, button("‹ " + t("app.back"), "link own-back", goBack));
     if (tab === "today" || (live && sub === "math" && !tool)) add(bar, toolboxButton(parts));
     if (bar.firstChild) add(main, bar);
     drawTabs(tab);
@@ -673,6 +704,7 @@
   var bridge = postEvent("web_app_ready", {});
   postEvent("web_app_expand", {});
   postEvent("web_app_request_theme", {});
+  postEvent("web_app_request_viewport", {});  // a working client answers both, which shows its events reach us
 
   if (!initData) {
     showMessage("app.open_in_telegram", false);

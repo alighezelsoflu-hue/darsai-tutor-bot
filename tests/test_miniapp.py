@@ -119,6 +119,21 @@ class WebTests(TelegramMocks):
         # Telegram's events come from the frame around the app; anything else could press its main button.
         self.assertIn("if (event.source !== window.parent) return;", script)
 
+    def test_the_page_hears_telegram_on_every_platform(self):
+        """Telegram for iOS and macOS sends its events to TelegramGameProxy, Android to Telegram.WebView: without
+        both, the back arrow and the main button do nothing on an iPhone."""
+        script = self.get("/app/app.js").text
+        for line in ("window.Telegram.WebView.receiveEvent = receiveEvent;",
+                     "window.TelegramGameProxy.receiveEvent = receiveEvent;",
+                     "window.TelegramGameProxy_receiveEvent = receiveEvent;",
+                     'postEvent("web_app_request_viewport", {});'):
+            self.assertIn(line, script)
+        # The page's own back link and main button stay until an event comes back (tests: headless Chrome, by hand).
+        self.assertIn('"link own-back"', script)
+        self.assertIn('" own-main", runMain', script)
+        styles = self.get("/app/app.css").text
+        self.assertIn("html.telegram-buttons .own-main, html.telegram-buttons .own-back { display: none !important; }", styles)
+
     def test_the_api_needs_genuine_launch_data(self):
         for data in (None, "", "user=x", init_data(token="999:OTHER"), init_data(auth_date=time.time() - 7200)):
             self.assertEqual(self.get("/api/me/progress", data).status_code, 401, data)

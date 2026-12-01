@@ -103,6 +103,8 @@ button.tab.on { color: var(--accent); font-weight: 600; }
   background: rgba(20, 20, 20, 0.9); color: #ffffff; border-radius: 12px; padding: 10px 14px; text-align: center;
 }
 [hidden] { display: none !important; }
+/* Telegram's back arrow and main button work (an event came back): the page's own ones go. */
+html.telegram-buttons .own-main, html.telegram-buttons .own-back { display: none !important; }
 .busy button { opacity: 0.6; }
 footer { color: var(--hint); font-size: 0.8rem; text-align: center; margin-top: 24px; }
 
