@@ -2,22 +2,33 @@
 
     GET  /app                 the page (webapp/index.html, with the app.* texts of both languages filled in)
     GET  /app/app.js, app.css its script and styles
+    GET  /app/sections/<name>.js  a section's script, loaded the first time the section opens (📐 Math: math.js)
+    GET  /app/fonts/<file>    the Persian font (Vazirmatn, with its licence OFL.txt), cached for a year
     GET  /api/me              everything the app's five tabs show (modules/app_views.py); notes the student as active
     GET  /api/me/progress     the student's progress (step 1's page)
     POST /api/me/settings     👤 Profile: {"name": "language" | "level", "value": …}
     POST /api/me/premium      💎 Premium: {"choice": …, "picked": true | false}
     POST /api/me/notify       🔔 Notify me: {"course": …}
-    POST /api/me/handoff      open something in the private chat: {"action": "continue" | "tutor" | "solve" | "plot" | "math"}
+    POST /api/me/handoff      open a tool in the private chat (until step 4): {"action": "tutor" | "solve" | "plot", "topic"?}
     POST /api/me/delete       🗑 Delete my data: {"confirm": true}
+    GET  /api/me/math         📐 the Math room (also the Learn and Practice lists) (modules/app_math.py)
+    GET  /api/me/math/lesson/<topic>        📘 a lesson
+    POST /api/me/math/practice/open         ✍️ a topic's practice: {"topic"}: the unfinished question in it, else a new one
+    POST /api/me/math/practice/new          a new question: {"topic", "mode": "a" | "e" | "m" | "h"}
+    POST /api/me/math/practice/answer       {"id", "answer"}: unreadable, one more try, or the result
+    POST /api/me/math/practice/hint         {"id"}: 💡 the next step's instruction
+    POST /api/me/math/practice/solution     {"id"}: 💡 Show solution (counted as missed)
     POST /api/miniapp/ping    the page's load timings
 
 Every /api route takes the student from Telegram's signed launch data only (miniapp.check_init_data), sent as
 "Authorization: tma <initData>", and answers 401 without it, through api_student(kind), which also applies the
 student's speed limit (modules/ratelimit.py) and answers 429 over it. The /api/me routes are for whoever may use
 the app (miniapp.allowed: the testers, or everyone with MINIAPP_FOR_EVERYONE), others get 403 and lose the 📚 menu
-button. Changes answer with the whole GET /api/me payload. The page loads nothing from other hosts
-(many may be blocked in Iran): no fonts, no CDN, no telegram.org script. The headers allow only this server
-(Content-Security-Policy), and only Telegram's web version may embed the page.
+button. Changes answer with the whole GET /api/me payload. A practice answer, hint or solution for a question that
+was finished or replaced meanwhile (in the chat, or by another tap) gets 409. The page loads nothing from other
+hosts (many may be blocked in Iran): no CDN, no Google Fonts, no telegram.org script; its Persian font comes from
+here. The headers allow only this server (Content-Security-Policy), and only Telegram's web version may embed the
+page. CompressPages gzips the page's files and the API's answers (main.py adds it).
 """
 
 import asyncio
@@ -25,14 +36,17 @@ import json
 import math
 from functools import lru_cache
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from starlette.middleware.gzip import GZipMiddleware
 
 import config
-from modules import app_views, ratelimit, stats
+from modules import app_math, app_views, ratelimit, stats
+from modules.app_math import QuestionOver
 from modules.app_views import BadChange, language_of, progress_payload
+from modules.math.topics import TOPIC_LEVEL
 from modules.i18n import STRINGS, UI_LANGUAGES, t
 from modules.miniapp import allowed, check_init_data, record_open
 from modules.ui import miniapp as miniapp_ui
@@ -41,11 +55,13 @@ from modules.ui.privacy import delete_from_app
 router = APIRouter()
 
 WEBAPP_DIR = Path(__file__).resolve().parent.parent / "webapp"
+SECTIONS_DIR = WEBAPP_DIR / "sections"
+FONTS_DIR = WEBAPP_DIR / "fonts"
 MAX_PING_BYTES = 4096
 MAX_CHANGE_BYTES = 1024
 CONTENT_SECURITY_POLICY = (
-    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; "
-    "base-uri 'none'; form-action 'none'; frame-ancestors 'self' https://web.telegram.org"
+    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; "
+    "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self' https://web.telegram.org"
 )
 HEADERS = {
     "Content-Security-Policy": CONTENT_SECURITY_POLICY,
@@ -80,6 +96,47 @@ async def app_script() -> FileResponse:
 @router.get("/app/app.css")
 async def app_styles() -> FileResponse:
     return FileResponse(WEBAPP_DIR / "app.css", media_type="text/css; charset=utf-8", headers=HEADERS)
+
+
+SECTIONS = frozenset(path.stem for path in SECTIONS_DIR.glob("*.js"))
+
+
+@router.get("/app/sections/{name}.js")
+async def section_script(name: str) -> FileResponse:
+    """A section's script, loaded the first time the section opens, so the first screen stays small."""
+    if name not in SECTIONS:
+        raise HTTPException(status_code=404, detail="No such section.")
+    return FileResponse(SECTIONS_DIR / f"{name}.js", media_type="text/javascript; charset=utf-8", headers=HEADERS)
+
+
+# The font files carry a part of their git blob sha in their name, so a new version gets a new address.
+FONT_TYPES = {".woff2": "font/woff2", ".txt": "text/plain; charset=utf-8"}
+FONTS = {path.name: FONT_TYPES[path.suffix] for path in FONTS_DIR.iterdir() if path.suffix in FONT_TYPES}
+FONT_HEADERS = dict(HEADERS, **{"Cache-Control": "public, max-age=31536000, immutable"})
+
+
+@router.get("/app/fonts/{name}")
+async def font_file(name: str) -> FileResponse:
+    """Vazirmatn (SIL Open Font License 1.1) and its licence, OFL.txt."""
+    if name not in FONTS:
+        raise HTTPException(status_code=404, detail="No such file.")
+    headers = HEADERS if name.endswith(".txt") else FONT_HEADERS
+    return FileResponse(FONTS_DIR / name, media_type=FONTS[name], headers=headers)
+
+
+class CompressPages:
+    """gzip for the Mini App's page, scripts, styles and API answers over 1 KB, when the browser accepts it (they
+    travel about three times smaller on slow connections). Not the fonts (woff2 is compressed already, and the
+    installed Starlette compresses every type) and not the webhook."""
+
+    def __init__(self, app, minimum_size: int = 1000):
+        self.app = app
+        self.gzip = GZipMiddleware(app, minimum_size=minimum_size)
+
+    async def __call__(self, scope, receive, send):
+        path = scope.get("path", "") if scope["type"] == "http" else ""
+        page = path == "/app" or (path.startswith("/app/") and not path.startswith("/app/fonts/")) or path.startswith("/api/")
+        await (self.gzip if page else self.app)(scope, receive, send)
 
 
 # ------------------------------------------------------------
@@ -220,9 +277,12 @@ async def handoff(request: Request, student: Dict = Depends(api_student("write")
     action = text_value(payload, "action")
     if action not in miniapp_ui.HANDOFFS:
         raise HTTPException(status_code=400, detail=f"Unknown action: {action!r}")
+    topic = payload.get("topic") or ""
+    if topic and (action != "tutor" or topic not in TOPIC_LEVEL):
+        raise HTTPException(status_code=400, detail=f"Unknown topic: {topic!r}")
     lang = await student_language(student)
     try:
-        await miniapp_ui.handoff(student["user_id"], action, lang)
+        await miniapp_ui.handoff(student["user_id"], action, lang, topic)
     except miniapp_ui.HandoffFailed as error:
         raise HTTPException(status_code=HANDOFF_ERRORS[error.code], detail=error.code)
     return JSONResponse({"ok": True}, headers=HEADERS)
@@ -247,3 +307,65 @@ async def ping(request: Request, student: Dict = Depends(api_student("read", app
     payload = await read_json(request, MAX_PING_BYTES)
     await asyncio.to_thread(record_open, student["user_id"], payload)
     return JSONResponse({"ok": True}, headers=HEADERS)
+
+
+# ------------------------------------------------------------
+# /api/me/math: 📐 the Math room, 📘 Learn and ✍️ Practice (modules/app_math.py)
+# ------------------------------------------------------------
+
+async def math_response(function, *args) -> JSONResponse:
+    try:
+        payload = await asyncio.to_thread(function, *args)
+    except BadChange as error:
+        raise HTTPException(status_code=400, detail=str(error))
+    except QuestionOver:
+        raise HTTPException(status_code=409, detail="over")
+    return JSONResponse(payload, headers=HEADERS)
+
+
+@router.get("/api/me/math")
+async def math_room(student: Dict = Depends(api_student("read"))) -> JSONResponse:
+    return await math_response(app_math.room_payload, student["user_id"], student["language_code"])
+
+
+@router.get("/api/me/math/lesson/{topic}")
+async def math_lesson(topic: str, student: Dict = Depends(api_student("read"))) -> JSONResponse:
+    if topic not in TOPIC_LEVEL:
+        raise HTTPException(status_code=404, detail="No such topic.")
+    return await math_response(app_math.lesson_payload, student["user_id"], student["language_code"], topic)
+
+
+@router.post("/api/me/math/practice/open")
+async def practice_open(request: Request, student: Dict = Depends(api_student("write"))) -> JSONResponse:
+    payload = await read_json(request, MAX_CHANGE_BYTES)
+    return await math_response(app_math.open_question, student["user_id"], student["language_code"],
+                               text_value(payload, "topic"))
+
+
+@router.post("/api/me/math/practice/new")
+async def practice_new(request: Request, student: Dict = Depends(api_student("write"))) -> JSONResponse:
+    payload = await read_json(request, MAX_CHANGE_BYTES)
+    mode = payload.get("mode", "a")
+    if not isinstance(mode, str):
+        raise HTTPException(status_code=400, detail="mode must be text.")
+    return await math_response(app_math.new_question, student["user_id"], student["language_code"],
+                               text_value(payload, "topic"), mode)
+
+
+@router.post("/api/me/math/practice/answer")
+async def practice_answer(request: Request, student: Dict = Depends(api_student("write"))) -> JSONResponse:
+    payload = await read_json(request, MAX_CHANGE_BYTES)
+    return await math_response(app_math.answer, student["user_id"], student["language_code"],
+                               text_value(payload, "id"), text_value(payload, "answer"))
+
+
+@router.post("/api/me/math/practice/hint")
+async def practice_hint(request: Request, student: Dict = Depends(api_student("write"))) -> JSONResponse:
+    payload = await read_json(request, MAX_CHANGE_BYTES)
+    return await math_response(app_math.hint, student["user_id"], student["language_code"], text_value(payload, "id"))
+
+
+@router.post("/api/me/math/practice/solution")
+async def practice_solution(request: Request, student: Dict = Depends(api_student("write"))) -> JSONResponse:
+    payload = await read_json(request, MAX_CHANGE_BYTES)
+    return await math_response(app_math.give_up, student["user_id"], student["language_code"], text_value(payload, "id"))

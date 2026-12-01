@@ -279,6 +279,32 @@ class PostgresTests(TelegramMocks):
         self.assertTrue(shared.clear_active_question(-100, 5, "q1"))
         self.assertFalse(shared.update_active_question(-100, 5, question), "a finished question never comes back")
 
+        # Only the changed fields are written: a wrong answer and a 💡 Hint at the same moment (two taps, or the chat
+        # and the Mini App) both stay counted, whichever is written first.
+        from modules.math import practice_flow as flow
+        steps = [["factor", {}, "(x + 2)(x + 1) = 0"], ["zero_factors", {}, "x = -2, x = -1"]]
+        for hint_first in (True, False):
+            question = {"id": "q2", "topic": "quadratics", "answer": "-2,-1", "attempts": 0, "hints": 0,
+                        "message_ids": [5], "steps": steps}
+            shared.save_active_question(5, 5, question)
+            answering, hinting = shared.get_active_question(5, 5), shared.get_active_question(5, 5)
+            if hint_first:
+                self.assertTrue(flow.add_hint(5, 5, hinting))
+                self.assertTrue(flow.count_try(5, 5, answering, message_id=77))
+            else:
+                self.assertTrue(flow.count_try(5, 5, answering, message_id=77))
+                self.assertTrue(flow.add_hint(5, 5, hinting))
+            stored = shared.get_active_question(5, 5)
+            self.assertEqual((stored["attempts"], stored["hints"], stored["message_ids"]), (1, 1, [5, 77]), hint_first)
+        for _ in range(3):
+            flow.add_hint(5, 5, stored)
+        self.assertEqual(shared.get_active_question(5, 5)["hints"], 2, "never more hints than steps")
+        self.assertTrue(shared.change_active_question(5, 5, "q2", None, 78))
+        self.assertEqual(shared.get_active_question(5, 5)["message_ids"], [5, 77, 78])
+        shared.clear_active_question(5, 5)
+        self.assertFalse(flow.count_try(5, 5, stored), "a finished question takes no more tries")
+        self.assertFalse(flow.add_hint(5, 5, stored))
+
         shared.set_user_level(1, 5, "university")
         self.assertEqual(shared.get_user_level(999, 5), "university")
 

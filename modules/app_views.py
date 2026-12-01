@@ -34,7 +34,7 @@ STREAK_LOOKBACK_DAYS = 400
 # The first day of the week (date.weekday(): Monday 0 … Sunday 6). Persian weeks start on Saturday.
 WEEK_STARTS = {"fa": 5}
 DEFAULT_WEEK_START = 0
-# What the app's tool buttons open in the chat, in order (ui/miniapp.HANDOFFS has the screens).
+# What the app's tool buttons open in the chat until step 4, in order (ui/miniapp.HANDOFFS has the screens).
 TOOLS = (("tutor", "btn.tutor"), ("solve", "btn.solve"), ("plot", "btn.plot"))
 
 
@@ -142,6 +142,7 @@ def today_payload(lang: str, level: str, mastery: Dict, question: Optional[Dict]
         "continue": {
             "label": t(lang, "btn.continue_named" if continuing else "btn.start_named", topic=topic_label(lang, topic)),
             "where": where_text(lang, TOPIC_LEVEL.get(topic, level)),
+            "topic": topic,  # the app's practice screen for it: the unfinished question, else a new one
         },
         "tools": [{"action": action, "label": t(lang, key)} for action, key in TOOLS],
     }
@@ -198,7 +199,11 @@ def labels(lang: str) -> Dict[str, str]:
     """The bot's own words the page uses (its other words are the app.* texts)."""
     keys = {"notify": "btn.notify", "soon_ask": "soon.ask", "soon_saved": "soon.saved", "privacy": "btn.privacy",
             "delete": "btn.delete_data", "delete_yes": "btn.delete_yes", "cancel": "btn.cancel",
-            "premium": "btn.premium", "language": "btn.language", "level": "btn.level"}
+            "premium": "btn.premium", "language": "btn.language", "level": "btn.level",
+            # ✍️ Practice in the app (modules/app_math.py)
+            "next": "btn.next", "easier": "btn.easier", "harder": "btn.harder", "topics": "btn.topics",
+            "show_solution": "btn.show_solution", "question_over": "toast.question_over",
+            "type_answer": "practice.type_answer"}
     return {name: t(lang, key) for name, key in keys.items()}
 
 

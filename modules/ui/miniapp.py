@@ -9,8 +9,9 @@ reply to /app.
   never loads is counted as well (route app:x).
 - close_for(): someone who opens the app but may not use it (a tester taken out of MINIAPP_TESTER_IDS) gets the
   default menu button back.
-- handoff(): the app's ▶️ Continue, tools and 📐 Math open in the student's private chat, through the same screens
-  as the buttons (Screen.direct). bind() says which Application sends them and on which event loop it runs
+- handoff(): until step 4, the app's tools (🧑‍🏫 Ask the tutor, 🧮 Solve, 📈 Plot) open in the student's private
+  chat, through the same screens as the buttons (Screen.direct). ▶️ Continue and 📐 Math work in the app since
+  step 3. bind() says which Application sends them and on which event loop it runs
   (run_local.py serves the app from another thread).
 
 The page and its API are in modules/webapp.py and modules/app_views.py; the measurements in modules/miniapp.py.
@@ -31,7 +32,7 @@ from modules.i18n import t
 from modules.miniapp import allowed, record_failure
 from modules.miniapp import testers as testers  # re-exported: the ui used to define it
 
-from . import courses, tools
+from . import tools
 from .core import Screen, student_language
 
 logger = logging.getLogger(__name__)
@@ -115,13 +116,11 @@ async def app_route(screen: Screen, args: List[str]) -> None:
 # From the app to the chat
 # ------------------------------------------------------------
 
-# What the app may open in the chat, and the screen each one shows there.
+# What the app may open in the chat, and the screen each one shows there (topic: 📘 Learn's lesson, for the tutor).
 HANDOFFS = {
-    "continue": lambda screen: courses.continue_route(screen, []),
-    "tutor": lambda screen: tools.tutor_route(screen, []),
-    "solve": lambda screen: tools.solve_route(screen, []),
-    "plot": lambda screen: tools.plot_route(screen, []),
-    "math": lambda screen: courses.show_hub(screen, "math"),
+    "tutor": lambda screen, topic: tools.tutor_route(screen, [topic] if topic else []),
+    "solve": lambda screen, topic: tools.solve_route(screen, []),
+    "plot": lambda screen, topic: tools.plot_route(screen, []),
 }
 
 _application = None
@@ -159,7 +158,7 @@ async def on_bot_loop(coroutine):
     return await asyncio.wrap_future(asyncio.run_coroutine_threadsafe(coroutine, loop))
 
 
-async def handoff(user_id: int, action: str, lang: str) -> None:
+async def handoff(user_id: int, action: str, lang: str, topic: str = "") -> None:
     """Show one of HANDOFFS in the student's private chat. Raises HandoffFailed."""
     if _application is None:
         raise HandoffFailed("unavailable")
@@ -168,7 +167,7 @@ async def handoff(user_id: int, action: str, lang: str) -> None:
     async def run():
         screen = Screen.direct(SimpleNamespace(bot=_application.bot, application=_application), user_id, lang)
         try:
-            await show(screen)
+            await show(screen, topic)
         except (Forbidden, BadRequest) as error:
             # Blocked, or never started: the bot can't write first ("Chat not found" when it never had an update).
             if isinstance(error, Forbidden) or "chat not found" in str(error).lower():

@@ -1,4 +1,5 @@
-/* DarsAI Mini App, step 2: five tabs (🏠 Today, 📚 Courses, 🎯 Konkur, 📊 Progress, 👤 Profile).
+/* DarsAI Mini App: five tabs (🏠 Today, 📚 Courses, 🎯 Konkur, 📊 Progress, 👤 Profile), and a section per live
+ * course, loaded the first time it opens (sections/math.js: 📐 the Math room, 📘 Learn, ✍️ Practice).
  *
  * No telegram-web-app.js (telegram.org may be blocked where students are): the launch parameters come from the
  * page address (tgWebAppData, tgWebAppPlatform, tgWebAppThemeParams), and events go both ways through Telegram's
@@ -8,6 +9,8 @@
  *
  * One request when the app opens (GET /api/me) gives every tab; each change answers with the same data. The
  * page's own words are the app.* texts in index.html; the bot's words come with the data. Old phones: ES5 only.
+ * A section registers itself with window.DarsAI.register(name, {render: function (parts) {...}}) and draws with
+ * the helpers on window.DarsAI.
  */
 (function () {
   "use strict";
@@ -173,8 +176,10 @@
     if (bridge) postEvent("web_app_setup_back_button", { is_visible: visible });
   }
 
-  // ---- routes: #today, #courses, #courses/<id>, #konkur, #progress, #profile, #profile/privacy, #profile/delete ----
+  // ---- routes: #today, #courses, #courses/<id>, #courses/math/…, #konkur, #progress, #profile, #profile/privacy,
+  // #profile/delete. Back goes to the screen the student came from (or one level up when the app opened there).
   var TABS = [["today", "🏠"], ["courses", "📚"], ["konkur", "🎯"], ["progress", "📊"], ["profile", "👤"]];
+  var depth = 0;  // screens opened in the app, so back can go to the one before
 
   function route() {
     var hash = window.location.hash.slice(1);
@@ -182,13 +187,20 @@
   }
 
   function go(to) {
-    if (route() === to) render();
-    else window.location.hash = to;
+    if (route() === to) return render();
+    depth++;
+    window.location.hash = to;
   }
 
   function goBack() {
     var parts = route().split("/");
-    if (parts.length > 1) go(parts[0]);
+    if (parts.length < 2) return;
+    if (depth > 0) {
+      depth--;
+      window.history.back();
+    } else {
+      window.location.hash = parts.slice(0, -1).join("/");
+    }
   }
 
   function drawTabs(current) {
@@ -222,8 +234,9 @@
     });
   }
 
-  // A change: done() gets what the server answered, or the student hears what went wrong.
-  function change(path, body, done) {
+  // A request (a change, or with no body a GET): done() gets what the server answered, failed(status, json) may
+  // handle an error itself (returning true), else the student hears what went wrong.
+  function change(path, body, done, failed) {
     if (busy) return;
     busy = true;
     document.body.className = "busy";
@@ -233,6 +246,7 @@
       if (result.status === 401) return showMessage("app.reopen", false);
       if (result.status === 403) return showMessage("app.closed", false);
       if (result.status === 200) return done(result.json);
+      if (failed && failed(result.status, result.json)) return;
       haptic("error");
       toast(t(result.status === 429 ? "app.slow" : result.status === 409 ? "app.need_chat" : "app.failed"));
     }).catch(function () {
@@ -252,9 +266,10 @@
     });
   }
 
-  // Something that happens in the chat (▶️ Continue, the tools, 📐 Math): the bot sends it, and the app closes.
-  function handoff(action) {
-    change("/api/me/handoff", { action: action }, function () {
+  // A tool that still opens in the chat until step 4 (🧑‍🏫 Ask the tutor, 🧮 Solve, 📈 Plot): the bot sends it, and
+  // the app closes. topic: the lesson's, for the tutor.
+  function handoff(action, topic) {
+    change("/api/me/handoff", topic ? { action: action, topic: topic } : { action: action }, function () {
       haptic("success");
       if (!postEvent("web_app_close", {})) toast(t("app.sent"));
     });
@@ -266,8 +281,11 @@
   }
 
   function openCourse(item) {
-    if (item.live) handoff(item.id);
-    else go("courses/" + item.id);
+    go("courses/" + item.id);
+  }
+
+  function practice(topic) {
+    go("courses/math/practice/" + topic);
   }
 
   // ---- 🏠 Today ----
@@ -281,7 +299,7 @@
     });
     add(main, add(element("section", "card"), element("div", "big", day.streak), week, element("p", "hint", day.streak_hint)));
     add(main, add(element("section", "card"), element("div", "", day.goal.text), bar(day.goal.done, day.goal.target)));
-    add(main, add(button("", "card next", function () { handoff("continue"); }),
+    add(main, add(button("", "card next", function () { practice(next.topic); }),
                   element("div", "strong", next.label), element("div", "hint", next.where)));
 
     add(main, element("h2", "", t("app.courses_title")));
@@ -294,7 +312,7 @@
     day.tools.forEach(function (tool) {
       tools.appendChild(button(tool.label, "secondary", function () { handoff(tool.action); }));
     });
-    add(main, tools, element("p", "hint", t("app.in_chat")), primary(next.label, function () { handoff("continue"); }));
+    add(main, tools, element("p", "hint", t("app.in_chat")), primary(next.label, function () { practice(next.topic); }));
   }
 
   // ---- 📚 Courses and 🎯 Konkur ----
@@ -303,7 +321,7 @@
     data.courses.forEach(function (item) {
       if (item.kind === "exam") return;
       add(main, add(button("", "row", function () { openCourse(item); }), element("span", "strong", item.label),
-                    element("span", "hint", item.live ? t("app.in_chat") : (item.notified ? "✅ " : "") + t("app.soon"))));
+                    element("span", "hint", item.live ? "" : (item.notified ? "✅ " : "") + t("app.soon"))));
     });
   }
 
@@ -370,17 +388,63 @@
     add(main, button(data.labels.cancel, "wide secondary", goBack));
   }
 
+  // ---- sections: a live course's screens, loaded the first time they open ----
+  var sections = {}, loading = {};
+
+  function loadSection(name, done) {
+    if (loading[name]) return;
+    loading[name] = true;
+    var script = document.createElement("script");
+    script.src = "/app/sections/" + name + ".js";
+    script.onload = function () { loading[name] = false; done(!!sections[name]); };
+    script.onerror = function () {
+      loading[name] = false;
+      script.parentNode.removeChild(script);
+      done(false);
+    };
+    document.head.appendChild(script);
+  }
+
+  function section(name, parts) {
+    if (sections[name]) return sections[name].render(parts);
+    var asked = route();
+    add(main, element("p", "status", t("app.loading")));
+    loadSection(name, function (ok) {
+      if (route() !== asked) return;
+      if (ok) return render();
+      main.textContent = "";
+      add(main, element("p", "status", t("app.offline")), button(t("app.retry"), "", render));
+    });
+  }
+
+  // After practice the tabs' data (goal, ▶️ Continue, progress) is old: it is loaded again before they show.
+  var stale = false;
+
+  function refresh() {
+    stale = false;
+    setMainButton(null);  // the last screen's main action is gone while this loads
+    main.textContent = "";
+    add(main, element("p", "status", t("app.loading")));
+    request("/api/me").then(function (result) {
+      if (result.status === 200) data = result.json;
+      render();
+    }).catch(render);
+  }
+
   // ---- the current screen ----
   function render() {
     if (!data) return;
     setLanguage(data.lang);
     var parts = route().split("/"), tab = parts[0], sub = parts[1] || "";
+    var live = tab === "courses" && course(sub) && course(sub).live;
+    if (stale && !live) return refresh();
     main.textContent = "";
     setMainButton(null);
     setBackButton(!!sub);
     if (sub && !bridge) add(main, button("‹ " + t("app.back"), "link", goBack));
     drawTabs(tab);
-    if (tab === "courses" && course(sub)) soon(course(sub));
+    if (live) section(sub, parts.slice(2));
+    else if (tab === "courses" && course(sub)) soon(course(sub));
     else if (tab === "courses") courses();
     else if (tab === "konkur" && course("konkur")) soon(course("konkur"));
     else if (tab === "progress") progress();
@@ -430,6 +494,21 @@
       }).catch(function () { /* the measurement is best effort */ });
     } catch (e) { /* no fetch */ }
   }
+
+  // ---- what sections draw with ----
+  window.DarsAI = {
+    register: function (name, drawer) { sections[name] = drawer; },
+    t: t, digits: digits, element: element, button: button, add: add, bar: bar, toast: toast, haptic: haptic,
+    primary: primary, change: change, handoff: handoff, go: go, goBack: goBack, render: render, route: route,
+    main: main,
+    data: function () { return data; },
+    setData: function (json) { data = json; },
+    lang: function () { return lang; },
+    busy: function () { return busy; },
+    hideTabs: function () { tabs.hidden = true; },
+    markStale: function () { stale = true; },
+    update: update
+  };
 
   // ---- start ----
   var params = readParams();

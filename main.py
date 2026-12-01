@@ -27,7 +27,7 @@ from modules.ui.core import Screen
 from modules.ui.home import home_view
 from modules.ui.miniapp import bind as bind_miniapp, setup_menu_buttons
 from modules.ui.router import register_fallback_handlers, register_ui_handlers
-from modules.webapp import router as webapp_router
+from modules.webapp import CompressPages, router as webapp_router
 
 logging.basicConfig(format="%(asctime)s %(levelname)s %(name)s: %(message)s", level=logging.INFO)
 # httpx logs every request URL at INFO, and Telegram URLs contain the bot token.
@@ -194,6 +194,7 @@ async def lifespan(app: FastAPI):
 
 api = FastAPI(title=f"{BOT_NAME} Telegram Tutor Bot", lifespan=lifespan)
 api.include_router(webapp_router)  # the Mini App: /app and /api/... (modules/webapp.py)
+api.add_middleware(CompressPages)  # gzip for the Mini App's files and API answers (not the fonts or the webhook)
 
 
 @api.get("/")

@@ -131,6 +131,21 @@ STRINGS = {
     "app.failed": "Something went wrong. Please try again.",
     "app.closed": "📚 The DarsAI app isn't available yet. For now, use DarsAI in the chat.",
     "app.close": "Close",
+    # Mini App step 3: 📐 the Math room, 📘 Learn and ✍️ Practice (the bot's words come with the data, app_math.py).
+    "app.suggested": "⭐ Suggested next",
+    "app.tile_learn": "Lessons with worked examples",
+    "app.tile_practice": "Questions, two tries, the solution",
+    "app.room_topics": "Topics at this level",
+    "app.tries_two": "2 tries",
+    "app.tries_one": "1 try left",
+    "app.hint": "💡 Hint",
+    "app.answer": "Your answer",
+    "app.check": "Check",
+    "app.keyboard": "⌨️ Phone keyboard",
+    "app.keypad": "🔢 Math keypad",
+    "app.erase": "Delete",
+    "app.correct_hint": "✅ Correct, with a hint!",
+    "app.mastery_change": "📊 {topic}: {before}% → {after}%",
 
     # Practice topics and difficulty
     "topic.linear_equations": "Linear equations",
