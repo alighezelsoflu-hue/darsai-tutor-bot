@@ -11,11 +11,11 @@ Routes (after "c:math:prac" in the callback data; plain "prac" from older button
 
 In private chats typed text is the answer (unless a tool such as Solve is open, see typed.py).
 In groups the student replies to the question.
+
+The rules (difficulty, tries, counting a result once) are in modules/math/practice_flow.py, shared with the Mini App.
 """
 
 import asyncio
-import secrets
-import time
 from typing import Dict, List, Optional
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
@@ -23,34 +23,32 @@ from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 from modules.courses import COURSES
 from modules.i18n import is_rtl, level_label, local_digits, t
 from modules.input_mode import clear_input_mode
+from modules.math import practice_flow as flow
+from modules.math.practice_flow import (  # noqa: F401 (also used as practice.AUTO etc. by the old commands)
+    AUTO,
+    DIFFICULTY_MODE,
+    MODE_DIFFICULTY,
+    QUESTION_MAX_AGE_SECONDS,
+    TWO_ANSWERS_EXAMPLE,
+    answer_example,
+    current_question,
+)
 from modules.math.shared import (
     DIFFICULTIES,
     answer_count,
-    answers_match,
-    clear_active_question,
     get_active_question,
     get_mastery,
+    change_active_question,
     get_user_level,
-    readable_answer,
-    recommended_difficulty,
-    record_answer,
-    save_active_question,
-    update_active_question,
 )
-from modules.math.topics import TOPIC_LEVEL, get_topic_module, topics_for_level
+from modules.math.topics import TOPIC_LEVEL, topics_for_level
 
 from .core import Screen, copyable
 
 LRM = "\u200e"  # left-to-right mark
 # Every Math button's route starts with this.
 MATH = ("c", "math")
-AUTO = "a"
-MODE_DIFFICULTY = {"e": "easy", "m": "medium", "h": "hard"}
-DIFFICULTY_MODE = {difficulty: mode for mode, difficulty in MODE_DIFFICULTY.items()}
-# After this long, typed text is no longer taken as the answer to an old question.
-QUESTION_MAX_AGE_SECONDS = 24 * 60 * 60
 BAR_LENGTH = 10
-TWO_ANSWERS_EXAMPLE = "2, -3"
 HEADLINES = {
     "first_try": "practice.correct",
     "second_try": "practice.correct_second",
@@ -135,12 +133,6 @@ def two_answers_hint(screen: Screen) -> str:
     return screen.t("practice.two_answers") + "\n" + formulas(screen, [TWO_ANSWERS_EXAMPLE], copy=True)
 
 
-def answer_example(question: Dict) -> str:
-    if answer_count(question["answer"]) > 1:
-        return TWO_ANSWERS_EXAMPLE
-    return "6x + 5" if question["prompt"] == "derivative" else "5"
-
-
 def solution_text(screen: Screen, question: Dict) -> str:
     lines = [screen.t("practice.solution")]
     for key, params, formula in question["steps"]:
@@ -160,12 +152,11 @@ def mastery_text(screen: Screen, question: Dict, before: float, after: float) ->
         percent=percent(screen, after),
         change=change_text,
     )
-    if question["mode"] == AUTO:
-        coming = recommended_difficulty(after)
-        if coming != question["difficulty"]:
-            harder = DIFFICULTIES.index(coming) > DIFFICULTIES.index(question["difficulty"])
-            key = "practice.next_harder" if harder else "practice.next_easier"
-            text += "\n" + screen.t(key, difficulty=screen.t(f"difficulty.{coming}"))
+    coming = flow.next_difficulty(question, after)
+    if coming:
+        harder = DIFFICULTIES.index(coming) > DIFFICULTIES.index(question["difficulty"])
+        key = "practice.next_harder" if harder else "practice.next_easier"
+        text += "\n" + screen.t(key, difficulty=screen.t(f"difficulty.{coming}"))
     return text
 
 
@@ -243,21 +234,12 @@ def question_screen(screen: Screen, question: Dict) -> str:
 
 async def new_question(screen: Screen, topic: str, mode: str = AUTO) -> None:
     """Show a new question (replacing the pressed message) and make it the student's active question."""
-    level = TOPIC_LEVEL[topic]
-    difficulty = MODE_DIFFICULTY.get(mode)
-    if difficulty is None:
-        mode = AUTO
-        mastery = await asyncio.to_thread(get_mastery, screen.user_id)
-        difficulty = recommended_difficulty(mastery.get((level, topic), {}).get("mastery", 0.0))
-    question = get_topic_module(level, topic).practice(difficulty)
-    question.update(id=secrets.token_hex(4), mode=mode, attempts=0, asked_at=time.time())
-
+    question = await asyncio.to_thread(flow.make_question, screen.user_id, topic, mode)
     message_id = await screen.show(question_screen(screen, question), question_keyboard(screen, question))
     # In groups only replies to these messages count as answers.
     question["message_ids"] = [message_id] if message_id is not None else []
-    await asyncio.to_thread(save_active_question, screen.chat_id, screen.user_id, question)
     # Typed text answers this question now, even if a tool (tutor, Solve, Plot) was open.
-    await asyncio.to_thread(clear_input_mode, screen.chat_id, screen.user_id)
+    await asyncio.to_thread(flow.start, screen.chat_id, screen.user_id, question)
 
 
 async def reopen_question(screen: Screen, question: Dict) -> None:
@@ -273,14 +255,12 @@ async def reopen_question(screen: Screen, question: Dict) -> None:
 
 async def finish(screen: Screen, question: Dict, outcome: str, from_button: bool = False) -> None:
     """Count the result once, then show the solution and the student's new mastery."""
-    removed = await asyncio.to_thread(clear_active_question, screen.chat_id, screen.user_id, question["id"])
-    if not removed:
-        # Another answer or button press finished this question a moment ago.
+    counted = await asyncio.to_thread(flow.finish, screen.chat_id, screen.user_id, question, outcome)
+    if counted is None:
+        # Another answer or button press finished this question a moment ago (in the chat or the app).
         await screen.answer(screen.t("toast.question_over"))
         return
-    before, after = await asyncio.to_thread(
-        record_answer, screen.user_id, question["level"], question["topic"], question["difficulty"], outcome
-    )
+    before, after = counted
     first = question_text(screen, question) if from_button else screen.t(HEADLINES[outcome])
     text = f"{first}\n\n{solution_text(screen, question)}\n\n{mastery_text(screen, question, before, after)}"
     pressed = None
@@ -299,7 +279,7 @@ async def show_solution(screen: Screen, question_id: str) -> None:
     if not question or question.get("id") != question_id:
         await screen.answer(screen.t("toast.question_over"))
         return
-    await finish(screen, question, "missed", from_button=True)
+    await finish(screen, question, flow.MISSED, from_button=True)
 
 
 async def practice_route(screen: Screen, args: List[str]) -> None:
@@ -321,44 +301,36 @@ async def active_question(chat_id: int, user_id: int) -> Optional[Dict]:
     return current_question(await asyncio.to_thread(get_active_question, chat_id, user_id))
 
 
-def current_question(question: Optional[Dict]) -> Optional[Dict]:
-    """The stored question, unless it is from before the current format or more than a day old."""
-    if not question or "steps" not in question:
-        return None
-    if time.time() - float(question.get("asked_at", 0)) > QUESTION_MAX_AGE_SECONDS:
-        return None
-    return question
-
-
 async def handle_answer(screen: Screen, question: Dict, text: str) -> None:
-    if not readable_answer(text):
+    verdict = flow.judge(question, text)
+    if verdict == flow.UNREADABLE:
         # Not an attempt: the student gets told how to write an answer and keeps both tries.
         hint = screen.t("practice.unreadable") + "\n" + formulas(screen, [answer_example(question)], copy=True)
         sent = await screen.send(hint, solution_keyboard(screen, question))
         await remember_message(screen, question, sent.message_id)
         return
-    if answers_match(question["answer"], text):
-        await finish(screen, question, "second_try" if question.get("attempts") else "first_try")
+    if verdict in flow.FINAL:
+        await finish(screen, question, verdict)
         return
-    if question.get("attempts"):
-        await finish(screen, question, "missed")
-        return
-    question["attempts"] = 1
+    # One more try (counted together with the message that says so).
     lines = [screen.t("practice.try_again"), screen.t("practice.type_again" if screen.private else "practice.reply_again")]
     expected = answer_count(question["answer"])
     if expected > 1 and answer_count(text) != expected:
         lines.append(two_answers_hint(screen))
     sent = await screen.send("\n".join(lines), solution_keyboard(screen, question))
-    await remember_message(screen, question, sent.message_id)
+    saved = await asyncio.to_thread(flow.count_try, screen.chat_id, screen.user_id, question, sent.message_id)
+    if not saved:
+        # Show solution or another answer finished it a moment ago: this message's button is stale already.
+        await screen.remove_buttons(sent.message_id)
 
 
 async def remember_message(screen: Screen, question: Dict, message_id: int) -> None:
-    """Save the question with one more message that belongs to it (and the try just counted).
+    """Add a message that shows the question (only that is written, so nothing else about it can be undone).
 
     In groups, replies to that message count as answers, and its buttons go when the question is finished.
     """
     question.setdefault("message_ids", []).append(message_id)
-    saved = await asyncio.to_thread(update_active_question, screen.chat_id, screen.user_id, question)
+    saved = await asyncio.to_thread(change_active_question, screen.chat_id, screen.user_id, question["id"], None, message_id)
     if not saved:
         # Show solution or another answer finished it a moment ago: this message's button is stale already.
         await screen.remove_buttons(message_id)

@@ -1,4 +1,16 @@
-/* DarsAI Mini App. Colours follow Telegram's theme (set by app.js as --tg-*); system fonts only. */
+/* DarsAI Mini App. Colours follow Telegram's theme (set by app.js as --tg-*). Persian text uses Vazirmatn (SIL Open
+ * Font License 1.1, /app/fonts/OFL.txt), served by DarsAI itself; its unicode-range means only pages with Persian
+ * text download it. Everything else uses the system fonts. */
+@font-face {
+  font-family: "Vazirmatn"; font-style: normal; font-weight: 400; font-display: swap;
+  src: url("/app/fonts/Vazirmatn-NL-Regular.bd0589b7.woff2") format("woff2");
+  unicode-range: U+0600-06FF, U+0750-077F, U+08A0-08FF, U+200C-200F, U+FB50-FDFF, U+FE70-FEFF;
+}
+@font-face {
+  font-family: "Vazirmatn"; font-style: normal; font-weight: 700; font-display: swap;
+  src: url("/app/fonts/Vazirmatn-NL-Bold.d924f298.woff2") format("woff2");
+  unicode-range: U+0600-06FF, U+0750-077F, U+08A0-08FF, U+200C-200F, U+FB50-FDFF, U+FE70-FEFF;
+}
 :root {
   --bg: var(--tg-bg-color, #ffffff);
   --text: var(--tg-text-color, #111111);
@@ -8,6 +20,8 @@
   --section: var(--tg-secondary-bg-color, #f2f3f5);
   --danger: var(--tg-destructive-text-color, #e53935);
   --track: rgba(127, 127, 127, 0.22);
+  --right: #15803d;
+  --math: "Vazirmatn", "Times New Roman", "Noto Serif", serif;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -16,12 +30,13 @@
     --hint: var(--tg-hint-color, #8b98a5);
     --accent: var(--tg-button-color, #5288c1);
     --section: var(--tg-secondary-bg-color, #232e3c);
+    --right: #4ade80;
   }
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--bg); color: var(--text); }
 body {
-  font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Noto Sans Arabic", Tahoma, sans-serif;
+  font: 16px/1.5 "Vazirmatn", system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Noto Sans Arabic", Tahoma, sans-serif;
   padding: 16px 16px calc(84px + env(safe-area-inset-bottom));
 }
 h1 { font-size: 1.35rem; margin: 0 0 12px; }
@@ -90,3 +105,53 @@ button.tab.on { color: var(--accent); font-weight: 600; }
 [hidden] { display: none !important; }
 .busy button { opacity: 0.6; }
 footer { color: var(--hint); font-size: 0.8rem; text-align: center; margin-top: 24px; }
+
+/* 📐 Math (sections/math.js): the room, Learn and Practice */
+.formula {
+  direction: ltr; unicode-bidi: isolate; text-align: center; font-family: var(--math); font-size: 1.15rem;
+  background: var(--section); border-radius: 10px; padding: 6px 10px; margin: 6px 0; white-space: pre-wrap;
+}
+.card .formula, .notice .formula { background: var(--bg); }
+.formula.big { font-size: 1.6rem; background: none; }
+.room-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+.room-head h1 { margin: 0; }
+.room-head button.chip { margin: 0; }
+.suggest .badges { align-items: center; margin: 4px 0 0; }
+.suggest button { margin-top: 10px; }
+.tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+button.tile {
+  margin: 0; min-height: 84px; display: flex; flex-direction: column; align-items: flex-start; gap: 4px;
+  color: var(--text); background: var(--section); text-align: start; border-radius: 14px;
+}
+button.tile.soon { opacity: 0.75; }
+.badges { display: flex; gap: 8px; margin: 0 0 10px; }
+.badge { background: var(--section); border-radius: 999px; padding: 2px 12px; font-size: 0.85rem; }
+.card .badge { background: var(--bg); }
+.actions { display: flex; gap: 8px; margin: 0 0 12px; }
+.actions:empty { display: none; }
+.actions button { flex: 1; margin: 0; text-align: center; padding: 10px 6px; }
+.hints { margin: 0 0 12px; padding-inline-start: 22px; }
+.hints li::marker { content: "💡 "; }
+.answer {
+  display: block; width: 100%; min-height: 52px; margin: 6px 0 0; padding: 10px 14px; border: 2px solid var(--accent);
+  border-radius: 12px; background: var(--bg); color: var(--text); font: 1.4rem/1.4 var(--math); text-align: left;
+}
+div.answer::after {
+  content: ""; display: inline-block; width: 2px; height: 1.2em; margin-left: 1px; vertical-align: middle;
+  background: var(--accent); animation: caret 1s steps(1) infinite;
+}
+@keyframes caret { 50% { opacity: 0; } }
+.notice { border-radius: 12px; padding: 10px 12px; margin: 10px 0 0; background: var(--section); }
+.notice.wrong { background: rgba(229, 57, 53, 0.14); }
+.keypad { direction: ltr; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin: 12px 0 0; }
+.keypad button {
+  margin: 0; height: 48px; padding: 0; text-align: center; font: 1.3rem var(--math); color: var(--text); background: var(--section);
+}
+.keypad button.op { color: var(--accent); }
+.keypad button.two { grid-column: span 2; }
+button.solution { display: block; margin: 14px auto 0; }
+.headline { font-size: 1.3rem; font-weight: 700; margin: 4px 0 12px; }
+.headline.right { color: var(--right); }
+.headline.wrong { color: var(--danger); }
+.steps { list-style: none; margin: 0 0 12px; padding: 0; }
+.steps li { margin: 0 0 8px; }

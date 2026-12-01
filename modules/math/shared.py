@@ -223,6 +223,55 @@ def update_active_question(chat_id: int, user_id: int, question: Dict[str, objec
         return True
 
 
+def change_active_question(chat_id: int, user_id: int, question_id: str, fields: Optional[Dict[str, object]] = None,
+                           message_id: Optional[int] = None) -> bool:
+    """Change only the given fields of the active question, and add a message that shows it, while it is still that
+    question (same id). Nothing else is written, so two changes at the same moment (a wrong answer in the chat and
+    a 💡 Hint in the Mini App) never undo each other. Returns False when it was finished or replaced meanwhile."""
+    changes = json.dumps(fields or {})
+    if db_configured():
+        sql = "UPDATE darsai_active_question SET question = question || %s::jsonb"
+        params: List[object] = [changes]
+        if message_id is not None:
+            sql += " || jsonb_build_object('message_ids', COALESCE(question->'message_ids', '[]'::jsonb) || to_jsonb(%s::bigint))"
+            params.append(message_id)
+        sql += " WHERE chat_id=%s AND user_id=%s AND question->>'id'=%s"
+        with connection() as conn, conn.cursor() as cur:
+            cur.execute(sql, params + [chat_id, user_id, str(question_id)])
+            return cur.rowcount > 0
+    with _FALLBACK_LOCK:
+        stored = ACTIVE_QUESTION_FALLBACK.get((chat_id, user_id))
+        if stored is None or stored.get("id") != question_id:
+            return False
+        stored.update(json.loads(changes))
+        if message_id is not None:
+            stored.setdefault("message_ids", []).append(message_id)
+        return True
+
+
+def add_active_question_hint(chat_id: int, user_id: int, question_id: str) -> Optional[int]:
+    """One more 💡 Hint, counted from the stored value and never past the number of steps: the new count, or None
+    when the question was finished or replaced meanwhile."""
+    if db_configured():
+        with connection() as conn, conn.cursor() as cur:
+            cur.execute("""
+                UPDATE darsai_active_question
+                SET question = jsonb_set(question, '{hints}', to_jsonb(LEAST(
+                    jsonb_array_length(COALESCE(question->'steps', '[]'::jsonb)),
+                    COALESCE((question->>'hints')::int, 0) + 1)))
+                WHERE chat_id=%s AND user_id=%s AND question->>'id'=%s
+                RETURNING (question->>'hints')::int
+            """, (chat_id, user_id, str(question_id)))
+            row = cur.fetchone()
+            return int(row[0]) if row else None
+    with _FALLBACK_LOCK:
+        stored = ACTIVE_QUESTION_FALLBACK.get((chat_id, user_id))
+        if stored is None or stored.get("id") != question_id:
+            return None
+        stored["hints"] = min(len(stored.get("steps", [])), int(stored.get("hints", 0)) + 1)
+        return stored["hints"]
+
+
 def get_active_question(chat_id: int, user_id: int) -> Optional[Dict[str, object]]:
     if db_configured():
         with connection() as conn, conn.cursor() as cur:
@@ -297,7 +346,7 @@ _SUPERSCRIPT_RUN = re.compile("[⁰¹²³⁴⁵⁶⁷⁸⁹]+")
 _TOKEN_RE = re.compile(
     r"(?P<num>(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)"
     r"|(?P<name>[A-Za-z_][A-Za-z0-9_]*)"
-    r"|(?P<op>\*\*|[-+*/%^(),])"
+    r"|(?P<op>\*\*|[-+*/%^(),√])"
     r"|(?P<space>\s+)"
 )
 
@@ -316,8 +365,30 @@ def _needs_multiplication(left: Tuple[str, str], right: Tuple[str, str]) -> bool
     return False
 
 
+def _square_roots(tokens: List[Tuple[str, str]]) -> List[Tuple[str, str]]:
+    """√ as sqrt: √(x + 1) is sqrt(x + 1), and √ right before a number or a letter takes just that: √4, 2√3, √2x."""
+    out: List[Tuple[str, str]] = []
+    index = 0
+    while index < len(tokens):
+        token = tokens[index]
+        if token[1] != "√":
+            out.append(token)
+            index += 1
+            continue
+        following = tokens[index + 1] if index + 1 < len(tokens) else None
+        if following and following[1] == "(":
+            out.append(("name", "sqrt"))
+            index += 1
+        elif following and (following[0] == "num" or (following[0] == "name" and following[1] not in SAFE_FUNCTIONS)):
+            out.extend([("name", "sqrt"), ("op", "("), following, ("op", ")")])
+            index += 2
+        else:
+            raise ValueError("Put a number or brackets right after √, like √4 or √(x + 1).")
+    return out
+
+
 def normalize_expression(expr: str) -> str:
-    """Turn student notation (2x, x^2, x², 3×4, ۲x) into a Python expression string."""
+    """Turn student notation (2x, x^2, x², 3×4, ۲x, √4) into a Python expression string."""
     expr = (expr or "").translate(_CHAR_MAP)
     expr = _SUPERSCRIPT_RUN.sub(lambda m: "^" + m.group().translate(_SUPERSCRIPT_DIGITS), expr).strip()
     if not expr:
@@ -334,6 +405,7 @@ def normalize_expression(expr: str) -> str:
         pos = match.end()
         if match.lastgroup != "space":
             tokens.append((match.lastgroup, match.group()))
+    tokens = _square_roots(tokens)
 
     out: List[str] = []
     for index, token in enumerate(tokens):

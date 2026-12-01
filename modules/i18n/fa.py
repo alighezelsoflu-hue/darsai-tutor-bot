@@ -137,6 +137,21 @@ STRINGS = {
     "app.failed": "یه مشکلی پیش اومد. دوباره امتحان کن.",
     "app.closed": "📚 برنامه‌ی DarsAI هنوز برای همه فعال نشده. فعلاً از DarsAI توی چت استفاده کن.",
     "app.close": "بستن",
+    # Mini App step 3: 📐 the Math room, 📘 Learn and ✍️ Practice (the bot's words come with the data, app_math.py).
+    "app.suggested": "⭐ پیشنهاد بعدی",
+    "app.tile_learn": "درس و مثال حل‌شده",
+    "app.tile_practice": "سؤال، دو فرصت، راه‌حل",
+    "app.room_topics": "موضوع‌های این پایه",
+    "app.tries_two": "۲ فرصت",
+    "app.tries_one": "یه فرصت دیگه",
+    "app.hint": "💡 راهنما",
+    "app.answer": "جوابت",
+    "app.check": "بررسی جواب",
+    "app.keyboard": "⌨️ کیبورد گوشی",
+    "app.keypad": "🔢 کیبورد ریاضی",
+    "app.erase": "پاک کردن",
+    "app.correct_hint": "✅ درسته! با کمک راهنما.",
+    "app.mastery_change": "📊 {topic}: {before}٪ ← {after}٪",
 
     # Practice topics and difficulty
     "topic.linear_equations": "معادله‌ی درجه اول",

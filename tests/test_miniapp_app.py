@@ -226,29 +226,22 @@ class HandoffTests(AppTestCase):
     def handoff(self, action):
         return self.post("/api/me/handoff", {"action": action})
 
-    def test_continue_sends_a_question_to_the_private_chat(self):
-        self.existing_student()
-        self.assertEqual(self.handoff("continue").json(), {"ok": True})
-        sent = self.send_message.call_args
-        self.assertEqual(sent.args[0], STUDENT, "a new message in the student's private chat")
-        question = shared.get_active_question(STUDENT, STUDENT)
-        self.assertEqual(question["message_ids"], [78], "typed answers in the chat answer it")
-        self.reply_text.assert_not_called()
-
-    def test_continue_reopens_the_unfinished_question(self):
-        self.existing_student()
-        self.handoff("continue")
-        first = shared.get_active_question(STUDENT, STUDENT)["id"]
-        self.handoff("continue")
-        self.assertEqual(shared.get_active_question(STUDENT, STUDENT)["id"], first)
-
     def test_the_tools_open_in_the_chat(self):
+        """Until step 4: ▶️ Continue and 📐 Math work in the app since step 3 (tests/test_miniapp_math.py)."""
         for action in ("tutor", "solve", "plot"):
-            self.handoff(action)
+            self.assertEqual(self.handoff(action).json(), {"ok": True})
             self.assertEqual(input_mode.get_input_mode(STUDENT, STUDENT)["mode"], action)
-            self.assertEqual(self.send_message.call_args.args[0], STUDENT)
-        self.handoff("math")
-        self.assertTrue(self.send_message.call_args.args[1].startswith("📐 Math"))
+            self.assertEqual(self.send_message.call_args.args[0], STUDENT, "a new message in the student's private chat")
+        for action in ("continue", "math"):
+            self.assertEqual(self.handoff(action).status_code, 400, action)
+
+    def test_the_tutor_about_a_lesson(self):
+        response = self.post("/api/me/handoff", {"action": "tutor", "topic": "quadratics"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(input_mode.get_input_mode(STUDENT, STUDENT)["topic"], "quadratics", "the lesson's memory topic")
+        self.assertIn(t("en", "topic.quadratics"), self.send_message.call_args.args[1])
+        for body in ({"action": "tutor", "topic": "astrology"}, {"action": "solve", "topic": "quadratics"}):
+            self.assertEqual(self.post("/api/me/handoff", body).status_code, 400, body)
 
     def test_in_the_student_s_language(self):
         student.set_language(STUDENT, "fa")

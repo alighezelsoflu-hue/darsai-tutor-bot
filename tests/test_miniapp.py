@@ -115,7 +115,7 @@ class WebTests(TelegramMocks):
             self.assertIsNone(re.search(r"(src|href)\s*=\s*[\"']?(https?:)?//", text), name)
             self.assertNotIn("@import", text, name)
             self.assertNotIn("telegram.org/js", text, name)
-        self.assertLess(len(page.encode()) + len(script.encode()) + len(styles.encode()), 60 * 1024)
+        self.assertLess(len(page.encode()) + len(script.encode()) + len(styles.encode()), 45 * 1024)  # see test_miniapp_math
         # Telegram's events come from the frame around the app; anything else could press its main button.
         self.assertIn("if (event.source !== window.parent) return;", script)
 

@@ -62,6 +62,17 @@ class ExpressionTests(unittest.TestCase):
         self.assertTrue(Expression("2x + 1").uses_x)
         self.assertFalse(Expression("exp(2)").uses_x)
 
+    def test_square_roots(self):
+        """The app's keypad has √: √ takes the bracket, number or letter right after it."""
+        cases = {"√4": 2, "√(9 + 7)": 4, "2√9": 6, "√4x": 8, "-√9": -3, "√x": 2, "x√4": 8, "√۱۶": 4, "√(x+5)": 3}
+        for text, value in cases.items():
+            with self.subTest(text=text):
+                self.assertAlmostEqual(safe_eval(text, x=4), value)
+        for text in ("√", "2√", "√sin(x)", "√√16", "√-4"):
+            with self.subTest(text=text):
+                with self.assertRaises(ValueError):
+                    safe_eval(text, x=4)
+
 
 class SolverTests(unittest.TestCase):
     def solutions(self, equation):
@@ -132,7 +143,7 @@ class AnswerMatchTests(unittest.TestCase):
                 self.assertFalse(answers_match(expected, given))
 
     def test_readable_answers(self):
-        for text in ("5", "x = -2 or 3", "-۳، -۲", "12x^3", "1/2"):
+        for text in ("5", "x = -2 or 3", "-۳، -۲", "12x^3", "1/2", "√4", "2√3"):
             with self.subTest(text=text):
                 self.assertTrue(readable_answer(text))
         for text in ("", "I don't know", "نمی‌دونم", "hello", "2 +", "x = "):
