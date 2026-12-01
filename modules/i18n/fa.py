@@ -118,8 +118,8 @@ STRINGS = {
     "app.tab_konkur": "کنکور",
     "app.tab_progress": "پیشرفت",
     "app.tab_profile": "پروفایل",
-    "app.hello": "سلام {name}! 👋",
-    "app.hello_anon": "سلام! 👋",
+    "app.hello": "سلام {name}!",
+    "app.hello_anon": "سلام!",
     "app.streak": "🔥 {days} روز پشت سر هم",
     "app.streak_hint": "هر روز سر بزن تا زنجیره‌ت قطع نشه.",
     "app.weekdays": "ش ی د س چ پ ج",
@@ -175,6 +175,17 @@ STRINGS = {
     "app.move_left": "به چپ",
     "app.move_right": "به راست",
     "app.toolbox_hint": "از هر جای برنامه بازشون کن؛ کارت سر جاش می‌مونه.",
+    # The night-sky look (plan A): Today's hero, the result's cards.
+    "app.days_in_row": "روز پشت سر هم",
+    "app.day_in_row": "روز پشت سر هم",
+    "app.goal_title": "هدف امروز",
+    "app.goal_count": "{done} از {target}",
+    "app.continue": "ادامه بده",
+    "app.start": "شروع کن",
+    "app.mastery_range": "{before}٪ ← {after}٪",
+    "app.gain": "+{gain}٪",
+    "app.streak_short": "{days} روز",
+    "app.streak_short_one": "{days} روز",
 
     # Practice topics and difficulty
     "topic.linear_equations": "معادله‌ی درجه اول",

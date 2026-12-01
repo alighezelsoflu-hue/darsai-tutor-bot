@@ -133,6 +133,7 @@ def today_payload(lang: str, level: str, mastery: Dict, question: Optional[Dict]
     continuing, _, topic = continue_plan(question, mastery, level)
     return {
         "streak": t(lang, "app.streak", days=local_digits(lang, days)),
+        "streak_days": days,
         "streak_hint": t(lang, "app.streak_hint"),
         "week": week(lang, activity, today),
         "goal": {
@@ -145,6 +146,8 @@ def today_payload(lang: str, level: str, mastery: Dict, question: Optional[Dict]
             "label": t(lang, "btn.continue_named" if continuing else "btn.start_named", topic=topic_label(lang, topic)),
             "where": where_text(lang, TOPIC_LEVEL.get(topic, level)),
             "topic": topic,  # the app's practice screen for it: the unfinished question, else a new one
+            "name": topic_label(lang, topic),
+            "continuing": continuing,
         },
         "tools": [{"action": action, "label": t(lang, key)} for action, key in TOOLS],
     }

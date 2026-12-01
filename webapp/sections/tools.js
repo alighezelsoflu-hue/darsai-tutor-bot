@@ -10,7 +10,12 @@
 (function (app) {
   "use strict";
 
-  var t = app.t, element = app.element, button = app.button, add = app.add, main = app.main;
+  var t = app.t, element = app.element, button = app.button, add = app.add, main = app.main, plain = app.plain;
+
+  // A title with its icon (the tutor, Solve, Plot, the toolbox).
+  function titled(name, label, className) {
+    return add(element("div", className || "tool-title"), add(element("span", "head-icon"), app.icon(name)), element("h1", "", plain(label)));
+  }
   var SVG = "http://www.w3.org/2000/svg";
   var words = null;     // GET /api/me/tools: Solve's and Plot's words and examples, the topics' names
   var chats = {};       // topic ("" = any math) → GET /api/me/tutor, plus what happened since
@@ -32,7 +37,7 @@
   // GET what a screen needs, then draw it if the student is still there.
   function load(path, keep) {
     var asked = app.route();
-    add(main, element("p", "status", t("app.loading")));
+    add(main, app.skeleton());
     app.change(path, null, function (json) {
       keep(json);
       if (app.route() === asked) app.render();
@@ -70,7 +75,7 @@
 
   // A failed question: the chat's text, and under the daily limit the 💎 Premium picks (saved with source "limit").
   function noticeBox(notice) {
-    var box = add(element("div", "notice wrong"), text(notice.text));
+    var box = add(element("div", "notice wrong"), text(plain(notice.text)));
     if (notice.offer) {
       var picked = notice.picked || (notice.picked = {});
       add(box, text(notice.offer.text));
@@ -137,10 +142,10 @@
       });
     }
     app.hideTabs();
-    var head = add(element("div", "tutor-head"), element("h1", "", chat.title),
+    var head = add(element("div", "tutor-head"), titled("tutor", chat.title, "tutor-title"),
                    button("⋯", "secondary more", function () { chat.menu = !chat.menu; app.render(); }));
     head.lastChild.setAttribute("aria-label", t("app.more"));
-    add(main, head, element("p", "hint", chat.where), chat.left ? element("span", "badge", chat.left) : null);
+    add(main, head, element("p", "hint", chat.where), chat.left ? element("span", "badge gold", chat.left) : null);
     if (chat.menu) add(main, clearMenu(chat));
 
     var list = element("div", "messages");
@@ -177,7 +182,7 @@
     field.setAttribute("placeholder", t("app.tutor_placeholder"));
     field.setAttribute("aria-label", t("app.tutor_placeholder"));
     field.addEventListener("input", function () { chat.draft = field.value; });
-    var sendButton = button("↑", "send", function () { send(topic, field.value); });
+    var sendButton = add(button("", "send", function () { send(topic, field.value); }), app.icon("send"));
     sendButton.setAttribute("aria-label", t("app.send"));
     sendButton.disabled = !!waiting[topic];
     return add(box, field, sendButton);
@@ -238,12 +243,12 @@
     if (explain && explain.answer) add(box, add(element("div", "bubble tutor"), blocks(explain.answer.blocks)));
     else if (waiting.explain) add(box, dots());
     else if (result.explain) {
-      add(box, button(words.explain, "wide secondary", function () {
+      add(box, add(button("", "wide secondary ico", function () {
         state.explain = {};
         askTutor("explain", "/api/me/solve/explain", { equation: result.equation }, state.explain, function (failed) {
           if (failed && !state.explain.notice) state.explain = null;  // e.g. no connection: Explain can be pressed again
         }, redraw);
-      }));
+      }), app.icon("tutor"), element("span", "", plain(words.explain))));
     }
     if (explain && explain.notice) add(box, noticeBox(explain.notice));
     return box;
@@ -252,7 +257,7 @@
   function solveScreen() {
     app.hideTabs();
     var solveWords = words.solve;
-    add(main, element("h1", "", solveWords.title), text(solveWords.intro, "hint"),
+    add(main, titled("solve", solveWords.title), text(plain(solveWords.intro), "hint"),
         examples(solveWords.examples, function (equation) {
           solving.input.value = equation;
           solve(solving, app.render);
@@ -387,7 +392,7 @@
   function plotScreen() {
     app.hideTabs();
     var plotWords = words.plot;
-    add(main, element("h1", "", plotWords.title), text(plotWords.intro, "hint"),
+    add(main, titled("plot", plotWords.title), text(plain(plotWords.intro), "hint"),
         examples(plotWords.examples, function (fn) {
           plotting.fn = fn;
           draw(null);
@@ -436,13 +441,14 @@
 
     function fill() {
       panel.textContent = "";
-      var head = add(element("div", "tutor-head"), element("h1", "", t("app.tools")), button("✕", "secondary more", close));
+      var head = add(element("div", "tutor-head"), titled("toolbox", t("app.tools"), "tutor-title"), button("✕", "secondary more", close));
       head.lastChild.setAttribute("aria-label", t("app.close"));
       add(panel, head, element("p", "hint", t("app.toolbox_hint")));
       var about = topic && words.topics[topic] ? t("app.tutor_about", { topic: words.topics[topic] }) : "";
       add(panel, add(button("", "card", function () { leave("tutor" + (topic ? "/" + topic : "")); }),
-                     element("div", "strong", words.tutor), about ? element("div", "hint", about) : null));
-      var solveBox = add(element("section", "card"), element("div", "strong", words.solve.title));
+                     add(element("div", "ico strong"), app.icon("tutor"), element("span", "", plain(words.tutor))),
+                     about ? element("div", "hint", about) : null));
+      var solveBox = add(element("section", "card"), add(element("div", "ico strong"), app.icon("solve"), element("span", "", plain(words.solve.title))));
       var field = element("input", "answer");
       field.type = "text";
       field.dir = "ltr";
@@ -454,7 +460,8 @@
       add(solveBox, field, button(t("app.solve"), "wide", function () { solve(sheetSolving, fill); }));
       if (sheetSolving.result) add(solveBox, solveResult(sheetSolving, fill));
       add(panel, solveBox);
-      add(panel, add(button("", "card", function () { leave("plot"); }), element("div", "strong", words.plot.title)));
+      add(panel, add(button("", "card", function () { leave("plot"); }),
+                     add(element("div", "ico strong"), app.icon("plot"), element("span", "", plain(words.plot.title)))));
     }
 
     fill();

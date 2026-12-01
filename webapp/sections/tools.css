@@ -3,11 +3,11 @@
 .tutor-head h1 { margin: 0; }
 button.more { margin: 0; width: 44px; height: 44px; padding: 0; text-align: center; flex: none; }
 .messages { display: flex; flex-direction: column; gap: 10px; margin: 14px 0; }
-.bubble { max-width: 88%; border-radius: 16px; padding: 10px 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.bubble { max-width: 88%; border-radius: 20px; padding: 10px 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
 /* The student's own messages on the right and the tutor's on the left, in both languages (as in Telegram). */
-.bubble.student { align-self: flex-end; background: var(--accent); color: var(--accent-text); }
+.bubble.student { align-self: flex-end; background: var(--accent); color: var(--accent-text); border-bottom-right-radius: 6px; }
 html[dir="rtl"] .bubble.student { align-self: flex-start; }
-.bubble.tutor { align-self: flex-start; background: var(--section); }
+.bubble.tutor { align-self: flex-start; background: var(--raised); border: 1px solid var(--line); box-shadow: var(--shadow); border-bottom-left-radius: 6px; }
 html[dir="rtl"] .bubble.tutor { align-self: flex-end; }
 .card .bubble.tutor { align-self: auto; max-width: none; background: var(--bg); margin-top: 10px; }
 .blocks p { margin: 4px 0; }
@@ -25,7 +25,7 @@ html[dir="rtl"] .bubble.tutor { align-self: flex-end; }
   flex: 1; min-height: 46px; max-height: 160px; resize: vertical; border: 1px solid var(--track); border-radius: 14px;
   padding: 10px 12px; font: inherit; color: var(--text); background: var(--section);
 }
-button.send { margin: 0; width: 46px; height: 46px; padding: 0; border-radius: 50%; font-size: 1.3rem; flex: none; }
+button.send { margin: 0; width: 46px; height: 46px; padding: 0; border-radius: 16px; flex: none; background: var(--gold); color: var(--navy); display: flex; align-items: center; justify-content: center; }
 button.send:disabled { opacity: 0.4; }
 .chips.wrap { flex-wrap: wrap; }
 button.formula-chip { font-family: var(--math); }
@@ -48,3 +48,10 @@ svg.plot { display: block; width: 100%; height: auto; background: var(--section)
 .sheet .card { width: 100%; }
 .card .result { margin: 10px 0 0; padding: 0; background: none; }
 .card .result button.secondary { background: var(--bg); }
+.tutor-title { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; }
+.tutor-title h1 { margin: 0; font-size: 1.1rem; }
+.head-icon { width: 40px; height: 40px; border-radius: 14px; background: var(--accent); color: #FFFFFF; display: flex; align-items: center; justify-content: center; flex: none; }
+.composer textarea { border-radius: 16px; background: var(--section); }
+.chips.wrap button.chip { background: none; color: var(--soft-text); }
+.tool-title { display: flex; align-items: center; gap: 10px; margin: 0 0 8px; }
+.tool-title h1 { margin: 0; }

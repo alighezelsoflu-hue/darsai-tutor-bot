@@ -39,14 +39,16 @@ page. CompressPages gzips the page's files and the API's answers (main.py adds i
 """
 
 import asyncio
+import hashlib
 import json
 import math
+import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Dict
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from starlette.middleware.gzip import GZipMiddleware
 
 import config
@@ -84,11 +86,25 @@ HEADERS = {
 # The page
 # ------------------------------------------------------------
 
+# The page's own words (app.* texts) each script uses, found in its source: the first screen gets app.js's (and the
+# tabs' names, which it builds), and each section brings its own, so the first screen stays small.
+APP_KEY = re.compile(r'"(app\.[a-z_]+)"')
+TAB_KEYS = {f"app.tab_{tab}" for tab in ("today", "courses", "konkur", "progress", "profile")}
+
+
+def script_keys(path: Path) -> set:
+    return set(APP_KEY.findall(path.read_text(encoding="utf-8")))
+
+
+def texts_for(keys) -> str:
+    texts = {lang: {key: STRINGS[lang][key] for key in sorted(keys) if key in STRINGS[lang]} for lang in UI_LANGUAGES}
+    return json.dumps(texts, ensure_ascii=False)
+
+
 @lru_cache(maxsize=1)
 def page_html() -> str:
-    """index.html with the page's texts in both languages (a JSON data block: not run, so the CSP allows it)."""
-    texts = {lang: {key: text for key, text in STRINGS[lang].items() if key.startswith("app.")} for lang in UI_LANGUAGES}
-    data = json.dumps(texts, ensure_ascii=False).replace("</", "<\\/")
+    """index.html with the first screen's texts in both languages (a JSON data block: not run, so the CSP allows it)."""
+    data = texts_for(script_keys(WEBAPP_DIR / "app.js") | TAB_KEYS).replace("</", "<\\/")
     return (WEBAPP_DIR / "index.html").read_text(encoding="utf-8").replace("__TEXTS__", data)
 
 
@@ -111,12 +127,24 @@ SECTIONS = frozenset(path.stem for path in SECTIONS_DIR.glob("*.js"))
 SECTION_STYLES = frozenset(path.stem for path in SECTIONS_DIR.glob("*.css"))
 
 
+@lru_cache(maxsize=None)
+def section_source(name: str) -> str:
+    """A section's script, starting with its own texts (window.DarsAI.addTexts)."""
+    path = SECTIONS_DIR / f"{name}.js"
+    return f"window.DarsAI.addTexts({texts_for(script_keys(path))});\n" + path.read_text(encoding="utf-8")
+
+
 @router.get("/app/sections/{name}.js")
-async def section_script(name: str) -> FileResponse:
+async def section_script(name: str, request: Request) -> Response:
     """A section's script, loaded the first time the section opens, so the first screen stays small."""
     if name not in SECTIONS:
         raise HTTPException(status_code=404, detail="No such section.")
-    return FileResponse(SECTIONS_DIR / f"{name}.js", media_type="text/javascript; charset=utf-8", headers=HEADERS)
+    source = section_source(name)
+    tag = '"' + hashlib.sha256(source.encode()).hexdigest()[:16] + '"'
+    headers = dict(HEADERS, ETag=tag)
+    if request.headers.get("if-none-match") == tag:
+        return Response(status_code=304, headers=headers)
+    return Response(source, media_type="text/javascript; charset=utf-8", headers=headers)
 
 
 @router.get("/app/sections/{name}.css")

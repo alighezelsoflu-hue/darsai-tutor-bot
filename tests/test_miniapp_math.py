@@ -11,7 +11,7 @@ from unittest.mock import patch
 import config
 from modules import activity, app_math, input_mode, notify, student
 from modules.activity import utc_today
-from modules.i18n import t
+from modules.i18n import STRINGS, t
 from modules.math import practice_flow as flow
 from modules.math import shared
 from modules.math.shared import get_mastery, next_mastery
@@ -107,7 +107,8 @@ class RoomTests(AppTestCase):
         self.assertEqual(room["level"], {"id": "high_school", "label": "🎓 Grades 10–11"})
         self.assertEqual(room["suggested"]["topic"], "quadratics", "the weakest topic, like the chat's hub")
         self.assertEqual(room["suggested"], {"topic": "quadratics", "title": "⭐ Suggested next", "name": "Quadratic equations",
-                                             "difficulty": "🟢 Easy", "button": "▶️ Practice: Quadratic equations"})
+                                             "difficulty": "🟢 Easy", "difficulty_id": "easy",
+                                             "button": "▶️ Practice: Quadratic equations"})
         self.assertEqual([tile["id"] for tile in room["tiles"]], ["learn", "practice", "tutor", "solve", "plot", "konkur"])
         self.assertEqual(room["tiles"][2], {"id": "tutor", "label": "🧑‍🏫 Ask the tutor", "note": "Explains it step by step"})
         self.assertEqual(room["topics"][0], {"id": "algebra", "name": "Equations with brackets", "percent": 18,
@@ -171,8 +172,10 @@ class PracticeApiTests(AppTestCase):
         result = result["result"]
         self.assertEqual((result["outcome"], result["right"], result["headline"]), ("first_try", True, "✅ Correct!"))
         after = int(round(next_mastery(0.0, "medium", "first_try") * 100))
-        self.assertEqual(result["mastery"], {"percent": after, "text": f"📊 Quadratic equations: 0% → {after}%"})
+        self.assertEqual(result["mastery"], {"topic": "Quadratic equations", "before": 0, "percent": after,
+                                             "text": f"📊 Quadratic equations: 0% → {after}%"})
         self.assertEqual(result["goal"]["text"], "✍️ Today's goal: 1 of 5 practice answers")
+        self.assertEqual((result["goal"]["reached"], result["streak"]), (False, 1))
         self.assertEqual(len(result["steps"]), len(question["steps"]))
         self.assertIsNone(active())
         self.assertEqual(activity.days_active(STUDENT, utc_today())[utc_today()], 1)
@@ -320,7 +323,25 @@ class PageTests(AppTestCase):
         for script in SECTIONS_DIR.glob("*.js"):
             styles = script.with_suffix(".css")
             self.assertTrue(styles.exists(), f"{script.stem}: its styles load with it")
-            self.assertLessEqual(script.stat().st_size + styles.stat().st_size, 30 * 1024, script.name)
+            served = len(self.client.get(f"/app/sections/{script.name}").content) + styles.stat().st_size
+            self.assertLessEqual(served, 30 * 1024, script.name)
+
+    def test_each_script_brings_its_own_texts(self):
+        """The first screen carries only app.js's texts; each section's script starts with its own (both languages)."""
+        page = self.client.get("/app").text
+        texts = json.loads(re.search(r'<script type="application/json" id="texts">(.*?)</script>', page, re.S).group(1))
+        core = set(re.findall(r'"(app\.[a-z_]+)"', (ROOT / "webapp" / "app.js").read_text())) & set(STRINGS["en"])
+        self.assertEqual(set(texts["en"]), core | {f"app.tab_{tab}" for tab in ("today", "courses", "konkur", "progress", "profile")})
+        self.assertNotIn("app.chip_example", texts["en"], "the tutor's texts come with the tools")
+        for script in SECTIONS_DIR.glob("*.js"):
+            response = self.client.get(f"/app/sections/{script.name}")
+            first_line = response.text.split("\n", 1)[0]
+            self.assertTrue(first_line.startswith("window.DarsAI.addTexts(") and first_line.endswith(");"), script.name)
+            own = json.loads(first_line[len("window.DarsAI.addTexts("):-2])
+            used = set(re.findall(r'"(app\.[a-z_]+)"', script.read_text()))
+            self.assertEqual((set(own["en"]), set(own["fa"])), (used, used), script.name)
+            again = self.client.get(f"/app/sections/{script.name}", headers={"If-None-Match": response.headers["etag"]})
+            self.assertEqual(again.status_code, 304, "unchanged: not sent again")
         fonts = sum(path.stat().st_size for path in FONTS_DIR.glob("*.woff2"))
         self.assertLessEqual(fonts, 50 * 1024, "the font")
 
@@ -380,3 +401,41 @@ class PageTests(AppTestCase):
     def test_today_s_continue_names_its_topic(self):
         shared.record_answer(STUDENT, "high_school", "quadratics", "easy", "first_try")
         self.assertEqual(self.me()["today"]["continue"]["topic"], "quadratics")
+
+
+class NightSkyTests(AppTestCase):
+    """Plan A: the night-sky look (screenshots in light and dark were checked by hand in headless Chrome)."""
+
+    def test_our_palette_light_or_dark_as_telegram_is(self):
+        styles = self.client.get("/app/app.css").text
+        for token in ("--bg: #F4F6FB", "--navy: #13205A", "--gold: #F5B544", "--accent: #4F46E5"):
+            self.assertIn(token, styles)
+        self.assertIn("html.dark {", styles)
+        self.assertIn("--bg: #0B1230", styles)
+        self.assertIn("@media (prefers-reduced-motion: reduce)", styles, "no celebration or shimmer for those who ask")
+        script = self.client.get("/app/app.js").text
+        self.assertIn("theme.bg_color", script, "light or dark from Telegram's background, like Telegram's own script")
+        self.assertNotIn("--tg-", script, "never Telegram's raw colours")
+        for event, version in (("web_app_set_background_color", "supports(6, 1)"), ("web_app_set_header_color", "supports(6, 9)"),
+                               ("web_app_set_bottom_bar_color", "supports(7, 10)")):
+            self.assertIn(f'if ({version}) postEvent("{event}"', script)
+
+    def test_icons_instead_of_emoji(self):
+        script = self.client.get("/app/app.js").text
+        for name in ("today", "courses", "konkur", "progress", "profile", "math", "physics", "chemistry", "biology", "ai",
+                     "astronomy", "tutor", "solve", "plot", "toolbox", "fire", "star"):
+            self.assertRegex(script, rf"\n    {name}: \"M", name)
+        self.assertNotIn('"🏠"', script, "the tabs draw icons")
+        self.assertNotIn("👋", t("en", "app.hello") + t("fa", "app.hello"))
+
+    def test_the_numbers_the_new_screens_show(self):
+        today = self.me()["today"]
+        self.assertEqual((today["streak_days"], today["continue"]["continuing"], today["continue"]["name"]),
+                         (1, False, "Equations with brackets"))
+        for _ in range(4):
+            shared.record_answer(STUDENT, "high_school", "algebra", "easy", "first_try")
+        stored(answer="2")
+        result = self.post("/api/me/math/practice/answer", {"id": active()["id"], "answer": "2"}).json()["result"]
+        self.assertEqual((result["goal"]["done"], result["goal"]["reached"], result["streak"]), (5, True, 1),
+                         "this answer reached the goal: the page celebrates")
+        self.assertEqual(result["question"]["difficulty_id"], "medium")

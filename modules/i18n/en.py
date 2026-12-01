@@ -112,8 +112,8 @@ STRINGS = {
     "app.tab_konkur": "Konkur",
     "app.tab_progress": "Progress",
     "app.tab_profile": "Profile",
-    "app.hello": "Hi {name}! 👋",
-    "app.hello_anon": "Hi! 👋",
+    "app.hello": "Hi {name}!",
+    "app.hello_anon": "Hi!",
     "app.streak": "🔥 {days}-day streak",
     "app.streak_hint": "Use DarsAI every day to keep your streak going.",
     "app.weekdays": "Mo Tu We Th Fr Sa Su",
@@ -169,6 +169,17 @@ STRINGS = {
     "app.move_left": "Move left",
     "app.move_right": "Move right",
     "app.toolbox_hint": "Open them from anywhere. Your place stays.",
+    # The night-sky look (plan A): Today's hero, the result's cards.
+    "app.days_in_row": "days in a row",
+    "app.day_in_row": "day in a row",
+    "app.goal_title": "Today's goal",
+    "app.goal_count": "{done} of {target}",
+    "app.continue": "Continue",
+    "app.start": "Start",
+    "app.mastery_range": "{before}% → {after}%",
+    "app.gain": "+{gain}%",
+    "app.streak_short": "{days} days",
+    "app.streak_short_one": "{days} day",
 
     # Practice topics and difficulty
     "topic.linear_equations": "Linear equations",

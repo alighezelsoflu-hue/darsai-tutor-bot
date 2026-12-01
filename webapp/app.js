@@ -77,12 +77,38 @@
     return false;
   }
 
+  // Light or dark as the student's Telegram is: Telegram sends no "dark" as such, so (like its own script) we look
+  // at the theme's background. Then our palette, not Telegram's colours (outside Telegram: the phone's setting).
+  var dark = false;
+
   function applyTheme(theme) {
-    if (!theme || typeof theme !== "object") return;
-    var style = document.documentElement.style;
-    Object.keys(theme).forEach(function (name) {
-      if (/^#[0-9a-fA-F]{3,8}$/.test(theme[name])) style.setProperty("--tg-" + name.replace(/_/g, "-"), theme[name]);
-    });
+    var background = theme && /^#[0-9a-fA-F]{6}$/.test(theme.bg_color) ? theme.bg_color : "";
+    if (background) {
+      var rgb = [1, 3, 5].map(function (i) { return parseInt(background.substr(i, 2), 16); });
+      dark = 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2] < 128;
+    } else {
+      dark = !!(window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+    }
+    var root = document.documentElement.classList;
+    if (dark) root.add("dark");
+    else root.remove("dark");
+    frameColours(route() === "today");
+  }
+
+  // Telegram's own header, background and bottom bar in our colours, where the client can (by its version: "7.10"
+  // is after "7.2", so major and minor are compared apart).
+  var version = [0, 0];
+
+  function supports(major, minor) {
+    return version[0] > major || (version[0] === major && version[1] >= minor);
+  }
+
+  function frameColours(navyHeader) {
+    if (!bridge) return;
+    var page = dark ? "#0B1230" : "#F4F6FB";
+    if (supports(6, 1)) postEvent("web_app_set_background_color", { color: page });
+    if (supports(6, 9)) postEvent("web_app_set_header_color", { color: navyHeader ? "#13205A" : page });
+    if (supports(7, 10)) postEvent("web_app_set_bottom_bar_color", { color: dark ? "#141C40" : "#FFFFFF" });
   }
 
   function haptic(kind) {
@@ -101,7 +127,7 @@
     }
     if (!heard) {
       heard = true;
-      document.documentElement.className = "telegram-buttons";
+      document.documentElement.classList.add("telegram-buttons");
     }
     if (type === "theme_changed" && data) applyTheme(data.theme_params);
     else if (type === "main_button_pressed") runMain();
@@ -150,6 +176,100 @@
     var fill = add(track, element("div", "fill")).firstChild;
     fill.style.width = Math.max(0, Math.min(100, target ? 100 * done / target : Number(done) || 0)) + "%";
     return track;
+  }
+
+  // Our own icons (emoji look different on every phone, and old Android shows boxes). One path each, 24 × 24.
+  var ICONS = {
+    today: "M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z",
+    courses: "M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zM5 17a3 3 0 0 1 3-3h11",
+    konkur: "M12 3a9 9 0 1 0 .01 0zM12 7a5 5 0 1 0 .01 0zM12 11.2a.8.8 0 1 0 .01 0z",
+    progress: "M5 20V11M11 20V5M17 20v-6M3 20h18",
+    profile: "M12 4a4 4 0 1 0 .01 0zM4 21c1.5-4 4.5-6 8-6s6.5 2 8 6",
+    math: "M17 5H7l6 7-6 7h10",
+    physics: "M2 12a10 4 0 1 0 20 0a10 4 0 1 0-20 0M12 2a4 10 0 1 0 0 20a4 10 0 1 0 0-20M12 11a1 1 0 1 0 .01 0z",
+    chemistry: "M9 3h6M10 3v6l-5.5 10a1.5 1.5 0 0 0 1.3 2h12.4a1.5 1.5 0 0 0 1.3-2L14 9V3M7 15h10",
+    biology: "M8 3c0 6 8 6 8 9s-8 3-8 9M16 3c0 6-8 6-8 9s8 3 8 9M9 7h6M9 17h6",
+    ai: "M6 6h12v12H6zM9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4",
+    astronomy: "M12 7a5 5 0 1 0 .01 0zM3 16c3 1 15-4 18-9",
+    learn: "M4 5h6a2 2 0 0 1 2 2v12a2 2 0 0 0-2-2H4zM20 5h-6a2 2 0 0 0-2 2v12a2 2 0 0 1 2-2h6z",
+    practice: "M4 20h4L19 9l-4-4L4 16zM13 7l4 4",
+    tutor: "M4 5h16v11H9l-5 4z",
+    solve: "M5 3h14v18H5zM8 7h8M8 12h.01M12 12h.01M16 12h.01M8 16h.01M12 16h.01M16 16h.01",
+    plot: "M3 3v18h18M6 16c3-9 6-9 8-4s3 4 5-2",
+    toolbox: "M3 7h18v13H3zM9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M3 13h18",
+    trophy: "M8 4h8v5a4 4 0 0 1-8 0zM8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4M12 13v4M8 20h8",
+    send: "M12 19V5M5 12l7-7 7 7",
+    hint: "M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z",
+    fire: "M12 2c1.2 3.6 5.5 5.5 5.5 10.6A5.5 5.5 0 0 1 6.5 12.6c0-2.2 1-3.6 2-4.6.3 1.9 1.2 3 2.5 3.3C10.7 8 10.8 4.8 12 2z",
+    star: "M12 2.5l2.9 6 6.6.8-4.9 4.6 1.3 6.6L12 17.3l-5.9 3.2 1.3-6.6-4.9-4.6 6.6-.8z",
+    play: "M8 5v14l11-7z"
+  };
+  var FILLED = { fire: true, star: true, play: true };
+
+  function icon(name, className) {
+    var svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"), path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("class", "icon i-" + name + (className ? " " + className : ""));
+    svg.setAttribute("aria-hidden", "true");
+    path.setAttribute("d", ICONS[name] || "");
+    if (FILLED[name]) path.setAttribute("fill", "currentColor");
+    else {
+      path.setAttribute("fill", "none");
+      path.setAttribute("stroke", "currentColor");
+      path.setAttribute("stroke-width", "1.9");
+      path.setAttribute("stroke-linecap", "round");
+      path.setAttribute("stroke-linejoin", "round");
+    }
+    svg.appendChild(path);
+    return svg;
+  }
+
+  // The bot's words without an emoji at their start or end, where the app draws an icon instead (the chat keeps them).
+  var EMOJI = "(?:(?:[\\uD800-\\uDBFF][\\uDC00-\\uDFFF]|[\\u2190-\\u2BFF])[\\uFE0F\\u20E3]?\\u200D?)+";
+  var EDGE_EMOJI = new RegExp("^" + EMOJI + "\\s*|\\s*" + EMOJI + "$", "g");
+
+  function plain(text) {
+    return String(text || "").replace(EDGE_EMOJI, "");
+  }
+
+  function skeleton() {
+    var box = element("div", "");
+    add(box, element("div", "sk line"), element("div", "sk block"), element("div", "sk block"));
+    return box;
+  }
+
+  // A goal ring: done of target, in the given size.
+  function ring(done, target, size, stroke) {
+    var r = (size - stroke) / 2, length = 2 * Math.PI * r, svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 " + size + " " + size);
+    svg.setAttribute("class", "ring");
+    svg.setAttribute("aria-hidden", "true");
+    [["track", length], ["done", length * Math.min(1, done / target)]].forEach(function (part) {
+      if (!part[1]) return;  // nothing done yet: no dot
+      var circle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+      circle.setAttribute("cx", size / 2);
+      circle.setAttribute("cy", size / 2);
+      circle.setAttribute("r", r);
+      circle.setAttribute("class", part[0]);
+      circle.setAttribute("stroke-dasharray", part[1].toFixed(1) + " " + length.toFixed(1));
+      circle.setAttribute("transform", "rotate(-90 " + size / 2 + " " + size / 2 + ")");
+      svg.appendChild(circle);
+    });
+    return svg;
+  }
+
+  // A right answer (and, bigger, the day's goal): a few gold stars for under a second, and the success haptic.
+  function celebrate(big) {
+    haptic("success");
+    var burst = element("div", "burst"), count = big ? 12 : 7;
+    for (var i = 0; i < count; i++) {
+      var star = icon("star"), angle = 2 * Math.PI * i / count, reach = big ? 130 : 90;
+      star.style.setProperty("--x", Math.round(Math.cos(angle) * reach) + "px");
+      star.style.setProperty("--y", Math.round(Math.sin(angle) * reach) + "px");
+      burst.appendChild(star);
+    }
+    document.body.appendChild(burst);
+    setTimeout(function () { if (burst.parentNode) burst.parentNode.removeChild(burst); }, 1000);
   }
 
   function showMessage(key, retry) {
@@ -230,7 +350,7 @@
 
   // ---- routes: #today, #courses, #courses/<id>, #courses/math/…, #konkur, #progress, #profile, #profile/privacy,
   // #profile/delete. Back goes to the screen the student came from (or one level up when the app opened there).
-  var TABS = [["today", "🏠"], ["courses", "📚"], ["konkur", "🎯"], ["progress", "📊"], ["profile", "👤"]];
+  var TABS = ["today", "courses", "konkur", "progress", "profile"];
   var depth = 0;  // screens opened in the app, so back can go to the one before
 
   function route() {
@@ -265,11 +385,11 @@
     tabs.textContent = "";
     tabs.hidden = false;
     TABS.forEach(function (tab) {
-      var item = button("", "tab" + (tab[0] === current ? " on" : ""), function () {
-        if (tab[0] !== route()) haptic("select");
-        go(tab[0]);
+      var item = button("", "tab" + (tab === current ? " on" : ""), function () {
+        if (tab !== route()) haptic("select");
+        go(tab);
       });
-      add(item, element("span", "icon", tab[1]), element("span", "", t("app.tab_" + tab[0])));
+      add(item, add(element("span", "pill"), icon(tab)), element("span", "", t("app.tab_" + tab)));
       tabs.appendChild(item);
     });
   }
@@ -341,185 +461,45 @@
     go("courses/math/practice/" + topic);
   }
 
-  // ---- 🏠 Today ----
+  // ---- 🏠 Today (S2-Today): a navy hero, ▶️ Continue over its edge, the courses, Konkur ----
   function today() {
-    var day = data.today, next = day["continue"];
-    add(main, element("h1", "", firstName ? t("app.hello", { name: firstName }) : t("app.hello_anon")));
-
+    var day = data.today, next = day["continue"], me = data.profile;
+    var level = me.levels.filter(function (item) { return item.id === me.level; })[0];
+    var hero = element("section", "hero");
+    add(hero, add(element("div", "hero-row"),
+                  add(element("div", "grow"), element("h1", "", firstName ? t("app.hello", { name: firstName }) : t("app.hello_anon")),
+                      element("div", "on-navy", plain(course("math").label) + (level ? " · " + level.label : ""))),
+                  toolboxButton(["today"])));
+    var goal = day.goal;
+    add(hero, add(element("div", "hero-stats"),
+                  add(element("div", "hero-row grow"), icon("fire"),
+                      add(element("div", ""), element("div", "num", digits(day.streak_days)),
+                          element("div", "on-navy", t(day.streak_days === 1 ? "app.day_in_row" : "app.days_in_row")))),
+                  add(element("div", ""), element("div", "on-navy", t("app.goal_title")),
+                      element("div", "strong", t("app.goal_count", { done: digits(goal.done), target: digits(goal.target) }))),
+                  ring(goal.done, goal.target, 60, 7)));
     var week = element("div", "week");
     day.week.forEach(function (d) {
-      week.appendChild(element("span", "day" + (d.active ? " active" : "") + (d.today ? " today" : "") + (d.future ? " future" : ""), d.label));
+      add(week, add(element("div", "day" + (d.active ? " active" : "") + (d.today ? " today" : "")), element("span", "", d.label), element("i", "")));
     });
-    add(main, add(element("section", "card"), element("div", "big", day.streak), week, element("p", "hint", day.streak_hint)));
-    add(main, add(element("section", "card"), element("div", "", day.goal.text), bar(day.goal.done, day.goal.target)));
-    add(main, add(button("", "card next", function () { practice(next.topic); }),
-                  element("div", "strong", next.label), element("div", "hint", next.where)));
-
-    add(main, element("h2", "", t("app.courses_title")));
-    var chips = element("div", "chips");
+    add(main, add(hero, week));
+    add(main, add(button("", "card next", function () { practice(next.topic); }), add(element("span", "play"), icon("play")),
+                  add(element("span", "grow"), element("div", "small-accent", t(next.continuing ? "app.continue" : "app.start")),
+                      element("div", "strong", next.name), element("div", "hint", next.where))));
+    add(main, element("h2", "", plain(t("app.courses_title"))));
+    var tiles = element("div", "tiles3"), exam = null;
     data.courses.forEach(function (item) {
-      chips.appendChild(button(item.label + (item.live ? "" : " 🔜"), "chip", function () { openCourse(item); }));
+      if (item.kind === "exam") return (exam = item);
+      add(tiles, add(button("", "course" + (item.live ? " live" : ""), function () { openCourse(item); }),
+                     add(element("span", "dot c-" + item.id), icon(item.id)), element("span", "", plain(item.label)),
+                     item.live ? null : element("span", "hint", plain(t("app.soon")))));
     });
-    add(main, chips, element("h2", "", t("app.tools")));
-    var tools = element("div", "tools");
-    day.tools.forEach(function (tool) {
-      tools.appendChild(button(tool.label, "secondary", function () { go("courses/math/" + tool.action); }));
-    });
-    add(main, tools, primary(next.label, function () { practice(next.topic); }));
-  }
-
-  // ---- 📚 Courses and 🎯 Konkur ----
-  function courses() {
-    add(main, element("h1", "", t("app.courses_title")));
-    data.courses.forEach(function (item) {
-      if (item.kind === "exam") return;
-      add(main, add(button("", "row", function () { openCourse(item); }), element("span", "strong", item.label),
-                    element("span", "hint", item.live ? "" : (item.notified ? "✅ " : "") + t("app.soon"))));
-    });
-  }
-
-  function soon(item) {
-    add(main, element("p", "text", item.soon), element("p", "hint", item.notified ? data.labels.soon_saved : data.labels.soon_ask));
-    if (!item.notified) add(main, primary(data.labels.notify, function () { update("/api/me/notify", { course: item.id }); }));
-  }
-
-  // ---- 📊 Progress (step 1's page) ----
-  function progress() {
-    var page = data.progress;
-    add(main, element("h1", "", page.title));
-    if (page.empty) add(main, element("p", "status", page.empty));
-    (page.sections || []).forEach(function (section) {
-      var list = element("ul", "topics");
-      section.topics.forEach(function (topic) {
-        list.appendChild(add(element("li", "card"), element("div", "strong", topic.name), bar(topic.percent), element("div", "hint", topic.detail)));
-      });
-      add(main, element("h2", "", section.level), list);
-    });
-    if (page.suggest && !page.empty) add(main, element("p", "", page.suggest));
-  }
-
-  // ---- 👤 Profile ----
-  function choices(items, isOn, choose) {
-    var box = element("div", "options");
-    items.forEach(function (item) {
-      var on = isOn(item);
-      box.appendChild(button((on ? "✓ " : "") + item.label, "option" + (on ? " on" : ""), function () { choose(item, on); }));
-    });
-    return box;
-  }
-
-  function profile() {
-    var me = data.profile, premium = me.premium;
-    function setting(name) {
-      return function (item, on) { if (!on) update("/api/me/settings", { name: name, value: item.id }); };
+    add(main, tiles);
+    if (exam) {
+      add(main, add(button("", "navy-row", function () { openCourse(exam); }), icon("trophy"),
+                    element("span", "grow strong", plain(exam.label)), element("span", "on-navy", plain(t("app.soon")))));
     }
-    add(main, element("h1", "", t("app.profile_title")),
-        element("h2", "", data.labels.level), choices(me.levels, function (item) { return item.id === me.level; }, setting("level")),
-        element("h2", "", data.labels.language), choices(me.languages, function (item) { return item.id === me.language; }, setting("language")),
-        element("h2", "", premium.title), element("p", "text", premium.text), element("p", "", premium.question),
-        choices(premium.choices, function (item) { return item.picked; }, function (item, on) {
-          update("/api/me/premium", { choice: item.id, picked: !on });
-        }),
-        premium.thanks ? element("p", "hint", premium.thanks) : null,
-        element("hr", ""),
-        button(data.labels.privacy, "row", function () { go("profile/privacy"); }),
-        button(data.labels["delete"], "row danger-text", function () { go("profile/delete"); }));
-  }
-
-  function deleteMyData() {
-    add(main, element("p", "text", data.profile.delete_confirm));
-    add(main, primary(data.labels.delete_yes, function () {
-      change("/api/me/delete", { confirm: true }, function (json) {
-        haptic("success");
-        data = null;  // nothing from before is shown again
-        showMessage("app.close", false);
-        main.firstChild.className = "text";
-        main.firstChild.textContent = json.text;
-        add(main, primary(t("app.close"), function () { if (!postEvent("web_app_close", {})) window.location.reload(); }));
-      });
-    }, true));
-    add(main, button(data.labels.cancel, "wide secondary", goBack));
-  }
-
-  // ---- a math field: the keypad, or the phone's keyboard (⌨️). Practice's answer and Solve's equation ----
-  var SUPERSCRIPT = "⁰¹²³⁴⁵⁶⁷⁸⁹", PERSIAN = "۰۱۲۳۴۵۶۷۸۹";
-  // The keys, left to right in both languages. "kb": the phone's keyboard; "del": delete the last character.
-  var KEYS = ["7", "8", "9", "(", ")", "4", "5", "6", "x", "²", "1", "2", "3", "+", "−", "0", ".", ",", "/", "^",
-              "√", "kb", "del"];
-
-  // x^3 shows as x³ (the text itself keeps "^").
-  function pretty(value) {
-    return value.replace(/\^([0-9۰-۹]+)/g, function (all, power) {
-      return power.replace(/[0-9۰-۹]/g, function (d) {
-        var at = PERSIAN.indexOf(d);
-        return SUPERSCRIPT.charAt(at >= 0 ? at : Number(d));
-      });
-    });
-  }
-
-  function keyText(key) {
-    if (/[0-9]/.test(key)) return lang === "fa" ? PERSIAN.charAt(Number(key)) : key;
-    if (key === ",") return lang === "fa" ? "، " : ", ";
-    if (key === "=") return " = ";
-    return key;  // "." in both languages: the Persian decimal mark ٫ looks like the "/" key beside it
-  }
-
-  // state: {value, phone, focus}, kept by the screen across redraws. options: {label, equals ("=" in place of ","),
-  // enter: what Enter on the phone's keyboard does}.
-  function mathInput(state, options) {
-    var box = add(element("div", "answer-box"), element("div", "strong", options.label));
-    if (!state.phone) {
-      var display = element("div", "answer", pretty(state.value));
-      display.dir = "ltr";
-      display.setAttribute("role", "status");
-      return add(box, display, keypad(state, display, options.equals));
-    }
-    var input = element("input", "answer");
-    input.type = "text";
-    input.dir = "ltr";
-    input.value = state.value;
-    input.maxLength = 200;
-    input.setAttribute("autocomplete", "off");
-    input.setAttribute("autocapitalize", "off");
-    input.setAttribute("aria-label", options.label);
-    input.addEventListener("input", function () { state.value = input.value; });
-    input.addEventListener("keydown", function (event) {
-      if (event.keyCode === 13) {
-        event.preventDefault();
-        options.enter();
-      }
-    });
-    if (state.focus) {
-      state.focus = false;
-      setTimeout(function () { input.focus(); }, 0);
-    }
-    return add(box, input, button(t("app.keypad"), "link", function () {
-      state.phone = false;
-      render();
-    }));
-  }
-
-  function keypad(state, display, equals) {
-    var pad = element("div", "keypad");
-    pad.dir = "ltr";
-    KEYS.forEach(function (key) {
-      if (equals && key === ",") key = "=";
-      var label = key === "kb" ? "⌨️" : key === "del" ? "⌫" : keyText(key).replace(/\s/g, "");
-      var node = button(label, "key" + (/[0-9.]/.test(key) ? "" : " op") + (key === "kb" || key === "del" ? " two" : ""), function () {
-        if (key === "kb") {
-          state.phone = true;
-          state.focus = true;
-          return render();
-        }
-        if (key === "del") state.value = state.value.replace(/\s+$/, "").slice(0, -1);
-        else if (state.value.length < 100) state.value += keyText(key);
-        display.textContent = pretty(state.value);
-      });
-      if (key === "kb") node.setAttribute("aria-label", t("app.keyboard"));
-      if (key === "del") node.setAttribute("aria-label", t("app.erase"));
-      add(pad, node);
-    });
-    return pad;
+    add(main, primary(plain(next.label), function () { practice(next.topic); }));
   }
 
   // ---- sections: a live course's screens, loaded the first time they open ----
@@ -567,7 +547,7 @@
   function section(name, parts) {
     if (sections[name]) return sections[name].render(parts);
     var asked = route();
-    add(main, element("p", "status", t("app.loading")));
+    add(main, skeleton());
     loadSection(name, function (ok) {
       if (route() !== asked) return;
       if (ok) return render();
@@ -583,7 +563,7 @@
     stale = false;
     setMainButton(null);  // the last screen's main action is gone while this loads
     main.textContent = "";
-    add(main, element("p", "status", t("app.loading")));
+    add(main, skeleton());
     request("/api/me").then(function (result) {
       if (result.status === 200) data = result.json;
       render();
@@ -603,19 +583,14 @@
     var tool = parts[2] === "tutor" || parts[2] === "solve" || parts[2] === "plot";
     var bar = element("div", "topbar");
     if (sub) add(bar, button("‹ " + t("app.back"), "link own-back", goBack));
-    if (tab === "today" || (live && sub === "math" && !tool)) add(bar, toolboxButton(parts));
+    if (live && sub === "math" && !tool) add(bar, toolboxButton(parts));  // Today has it in its hero
     if (bar.firstChild) add(main, bar);
     drawTabs(tab);
     if (live) section(sub, parts.slice(2));
-    else if (tab === "courses" && course(sub)) soon(course(sub));
-    else if (tab === "courses") courses();
-    else if (tab === "konkur" && course("konkur")) soon(course("konkur"));
-    else if (tab === "progress") progress();
-    else if (tab === "profile" && sub === "privacy") add(main, element("p", "text", data.profile.privacy));
-    else if (tab === "profile" && sub === "delete") deleteMyData();
-    else if (tab === "profile") profile();
+    else if (tab === "courses" || tab === "konkur" || tab === "progress" || tab === "profile") section("me", parts);
     else today();
     footer.hidden = tab !== "today";
+    frameColours(tab === "today");
     window.scrollTo(0, 0);
   }
 
@@ -628,13 +603,14 @@
   // the tutor is about its topic.
   function toolboxButton(parts) {
     var topic = parts[2] === "learn" || parts[2] === "practice" ? parts[3] || "" : "";
-    var node = button("🧰", "toolbox", function () {
+    var node = button("", "toolbox", function () {
       loadSection("tools", function (ok) {
         if (ok) sections.tools.sheet(topic);
         else problem(0);
       });
     });
     node.setAttribute("aria-label", t("app.tools"));
+    node.appendChild(icon("toolbox"));
     return node;
   }
 
@@ -678,9 +654,18 @@
   // ---- what sections draw with ----
   window.DarsAI = {
     register: function (name, drawer) { sections[name] = drawer; },
+    // A section's own texts, which the server puts at the start of its script.
+    addTexts: function (more) {
+      Object.keys(more).forEach(function (code) {
+        texts[code] = texts[code] || {};
+        Object.keys(more[code]).forEach(function (key) { texts[code][key] = more[code][key]; });
+      });
+    },
     t: t, digits: digits, element: element, button: button, add: add, bar: bar, toast: toast, haptic: haptic,
     primary: primary, change: change, request: request, problem: problem, go: go, goBack: goBack, render: render,
-    route: route, main: main, section: section, mathInput: mathInput, pretty: pretty, openOverlay: openOverlay,
+    route: route, main: main, section: section, openOverlay: openOverlay, showMessage: showMessage,
+    postEvent: postEvent, course: course, icon: icon, plain: plain, skeleton: skeleton, ring: ring,
+    celebrate: celebrate,
     data: function () { return data; },
     setData: function (json) { data = json; },
     lang: function () { return lang; },
@@ -694,7 +679,8 @@
   var params = readParams();
   var initData = params.tgWebAppData || "";
   var firstName = "";  // shown on this page only: never sent on its own or stored
-  try { applyTheme(JSON.parse(params.tgWebAppThemeParams || "{}")); } catch (e) { /* no theme */ }
+  var theme = {};
+  try { theme = JSON.parse(params.tgWebAppThemeParams || "{}"); } catch (e) { /* no theme */ }
   try {
     var user = JSON.parse(new URLSearchParams(initData).get("user") || "{}");
     firstName = String(user.first_name || "").slice(0, 40);
@@ -702,6 +688,8 @@
   } catch (e) { setLanguage("en"); }
 
   var bridge = postEvent("web_app_ready", {});
+  version = String(params.tgWebAppVersion || "0.0").split(".").map(function (part) { return parseInt(part, 10) || 0; });
+  applyTheme(theme);
   postEvent("web_app_expand", {});
   postEvent("web_app_request_theme", {});
   postEvent("web_app_request_viewport", {});  // a working client answers both, which shows its events reach us
@@ -710,8 +698,7 @@
     showMessage("app.open_in_telegram", false);
     return;
   }
-  showMessage("app.loading", false);
-  var asked = now();
+  var asked = now();  // index.html shows a skeleton of Today meanwhile
   request("/api/me").then(function (result) {
     if (result.status === 401) throw new Error("app.reopen");
     if (result.status === 403) throw new Error("app.closed");

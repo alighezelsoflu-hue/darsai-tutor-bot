@@ -11,10 +11,11 @@ All functions are blocking. Call them with asyncio.to_thread.
 """
 
 import re
+from datetime import timedelta
 from typing import Dict, List, Optional
 
 from modules.activity import days_active, utc_today
-from modules.app_views import DAILY_GOAL, BadChange, language_of, level_of
+from modules.app_views import DAILY_GOAL, STREAK_LOOKBACK_DAYS, BadChange, language_of, level_of, streak
 from modules.courses import COURSES
 from modules.i18n import level_label, local_digits, t
 from modules.math import practice_flow as flow
@@ -104,6 +105,7 @@ def room_payload(user_id: int, telegram_language: Optional[str]) -> Dict:
             "title": t(lang, "app.suggested"),
             "name": topic_label(lang, suggested),
             "difficulty": difficulty_label(lang, difficulty),
+            "difficulty_id": difficulty,
             "button": t(lang, "btn.practice_next", topic=topic_label(lang, suggested)),
         },
         "tiles": [
@@ -172,6 +174,7 @@ def question_payload(lang: str, question: Dict, notice: Optional[Dict] = None) -
         "mode": question.get("mode", flow.AUTO),
         "where": where_text(lang, question["level"], question["topic"]),
         "difficulty": difficulty_label(lang, question["difficulty"]),
+        "difficulty_id": question["difficulty"],
         "tries": t(lang, "app.tries_one" if tries == 1 else "app.tries_two"),
         "prompt": t(lang, f"prompt.{question['prompt']}"),
         "formula": [formula_text(lang, line) for line in question["formula"]],
@@ -261,7 +264,8 @@ def finish(user_id: int, lang: str, question: Dict, outcome: str) -> Dict:
         raise QuestionOver()
     before, after = counted
     today = utc_today()
-    done = days_active(user_id, today).get(today, 0)
+    activity = days_active(user_id, today - timedelta(days=STREAK_LOOKBACK_DAYS))
+    done = activity.get(today, 0)
     if outcome == flow.SECOND_TRY and not question.get("attempts") and question.get("hints"):
         headline = t(lang, "app.correct_hint")
     else:
@@ -278,18 +282,23 @@ def finish(user_id: int, lang: str, question: Dict, outcome: str) -> Dict:
         "right": outcome != flow.MISSED,
         "headline": headline,
         "question": {key: value for key, value in question_payload(lang, question).items()
-                     if key in ("topic", "mode", "where", "difficulty", "prompt", "formula", "easier", "harder")},
+                     if key in ("topic", "mode", "where", "difficulty", "difficulty_id", "prompt", "formula", "easier",
+                                "harder")},
         "solution_title": t(lang, "practice.solution"),
         "steps": steps_payload(lang, question["steps"]),
         "mastery": {
+            "topic": topic_label(lang, question["topic"]),
+            "before": before_percent,
             "percent": after_percent,
             "text": t(lang, "app.mastery_change", topic=topic_label(lang, question["topic"]),
                       before=local_digits(lang, before_percent), after=local_digits(lang, after_percent)),
         },
         "next": next_text,
+        "streak": streak(activity, today),
         "goal": {
             "done": done,
             "target": DAILY_GOAL,
+            "reached": done == DAILY_GOAL,  # this answer reached today's goal: the page celebrates
             "text": t(lang, "app.goal_done" if done >= DAILY_GOAL else "app.goal",
                       done=local_digits(lang, done), target=local_digits(lang, DAILY_GOAL)),
         },
