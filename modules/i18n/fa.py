@@ -153,8 +153,8 @@ STRINGS = {
     "app.tile_tutor": "قدم‌به‌قدم توضیح می‌ده",
     "app.tile_solve": "درجه اول و دوم، با مراحل",
     "app.tile_plot": "نمودار هر تابعی رو می‌کشه",
-    "app.tutor_left": "{count} سؤال دیگه برای امروز",
-    "app.tutor_left_one": "{count} سؤال دیگه برای امروز",
+    "app.tutor_left": "{count} سؤال دیگه برای امروز مونده",
+    "app.tutor_left_one": "فقط {count} سؤال دیگه برای امروز مونده",
     "app.tutor_about": "درباره‌ی {topic}",
     "app.tutor_placeholder": "سؤالت رو بنویس…",
     "app.tutor_waiting": "هنوز دارم جواب سؤال قبلیت رو می‌نویسم.",
@@ -172,9 +172,9 @@ STRINGS = {
     "app.range_to": "تا",
     "app.zoom_in": "بزرگ‌نمایی",
     "app.zoom_out": "کوچک‌نمایی",
-    "app.move_left": "برو چپ",
-    "app.move_right": "برو راست",
-    "app.toolbox_hint": "از هر جای برنامه بازشون کن، جات سر جاش می‌مونه.",
+    "app.move_left": "به چپ",
+    "app.move_right": "به راست",
+    "app.toolbox_hint": "از هر جای برنامه بازشون کن؛ کارت سر جاش می‌مونه.",
 
     # Practice topics and difficulty
     "topic.linear_equations": "معادله‌ی درجه اول",

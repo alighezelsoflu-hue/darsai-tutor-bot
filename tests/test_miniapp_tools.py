@@ -215,6 +215,7 @@ class SolveTests(TutorTestCase):
         words = self.client.get("/api/me/tools", headers=self.headers()).json()
         self.assertEqual(words["solve"]["examples"][1], {"text": "x^2 - 5x + 6 = 0", "label": "x² − 5x + 6 = 0"})
         self.assertEqual(words["topics"]["quadratics"], "Quadratic equations")
+        self.assertNotIn("range", repr(words["plot"]["examples"]), "the x from/to fields do that in the app")
         self.assertEqual(words["explain"], t("en", "btn.explain"))
 
 
@@ -234,7 +235,7 @@ class PlotTests(TutorTestCase):
         self.assertEqual(self.plot({"function": "pi*x", "xmin": 0, "xmax": 1})["ys"][1], 0.007874, "4 significant figures")
 
     def test_the_range(self):
-        self.assertEqual(self.plot({"function": "x^2 range -2 2"})["xmin"], -2)
+        self.assertEqual(self.plot({"function": "x^2 range -2 2"})["xmin"], -2, "a typed range still works")
         graph = self.plot({"function": "x^2 range -2 2", "xmin": 1, "xmax": 3.5})
         self.assertEqual((graph["xmin"], graph["xmax"]), (1, 3.5), "the page's range (zoom, move) wins")
         for xmin, xmax in ((5, 5), (3, 1), (0, 20000), ("a", 1), (True, 2), (0, 2e6), (None, 2)):

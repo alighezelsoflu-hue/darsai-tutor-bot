@@ -282,6 +282,9 @@ What the build changed from the plan:
 - `GET /api/me/tools` gives Solve's and Plot's words and examples and the topics' names (for the toolbox's "About
   <topic>"), asked for once when the tools first open.
 - The student's own messages are on the right and the tutor's on the left in both languages, as in Telegram.
+- Polish before the push (the owner's request): Plot's axes use round steps (1, 2 or 5 × 10ⁿ, e.g. 0, 50, 100, 150)
+  in the student's digits; the app has no "range" example chip, because the x from/to fields do that (a typed
+  "range a b" still works; the chat keeps its example); five Persian texts reworded.
 
 ### What the student sees
 

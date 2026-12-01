@@ -37,7 +37,7 @@ from modules.math.shared import Expression, strip_invisible
 from modules.math.solve_result import SOLVE_EXAMPLES, explain_question, explained_equation, solve_result
 from modules.math.topics import TOPIC_LEVEL
 from modules.ui.practice import topic_label, where_text
-from modules.ui.tools import PLOT_EXAMPLES, PLOT_RANGE_EXAMPLE, TUTOR_GENERAL_TOPIC, ai_error_text_for
+from modules.ui.tools import PLOT_EXAMPLES, TUTOR_GENERAL_TOPIC, ai_error_text_for
 from modules.ui.premium import limit_text_for
 
 # The conversation shown when the tutor opens (the newest messages of the topic's memory).
@@ -244,8 +244,9 @@ def tools_payload(user_id: int, telegram_language: Optional[str]) -> Dict:
         "lang": lang,
         "solve": {"title": t(lang, "btn.solve"), "intro": t(lang, "solve.text", course=course),
                   "examples": [example(lang, text) for text in SOLVE_EXAMPLES]},
+        # No "range" example: the page's x from/to fields do that (a typed "range a b" still works).
         "plot": {"title": t(lang, "btn.plot"), "intro": t(lang, "plot.text", course=course),
-                 "examples": [example(lang, text) for text in PLOT_EXAMPLES + [PLOT_RANGE_EXAMPLE]]},
+                 "examples": [example(lang, text) for text in PLOT_EXAMPLES]},
         "explain": t(lang, "btn.explain"),
         "tutor": t(lang, "btn.tutor"),
         "topics": {topic: topic_label(lang, topic) for topic in TOPIC_LEVEL},  # 🧰 "About <topic>"

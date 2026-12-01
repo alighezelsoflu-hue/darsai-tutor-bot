@@ -279,8 +279,21 @@
     });
   }
 
-  function niceNumber(value) {
-    return app.digits(String(Math.abs(value) < 1e-9 ? 0 : Number(value.toPrecision(3)))).replace("-", "−");
+  // The axes' values: round steps of 1, 2 or 5 × 10ⁿ (about 4 to 6 of them), e.g. 0, 50, 100, 150.
+  function ticks(low, high) {
+    var rough = (high - low) / 4, power = Math.pow(10, Math.floor(Math.log(rough) / Math.LN10)), step = power;
+    [1, 2, 5, 10].some(function (times) {
+      step = times * power;
+      return step >= rough;
+    });
+    var first = Math.ceil(low / step), values = [];
+    for (var i = first; i * step <= high + step * 1e-9; i++) values.push(i * step);
+    return { values: values, decimals: Math.max(0, -Math.floor(Math.log(step) / Math.LN10 + 1e-9)) };
+  }
+
+  function tickLabel(value, decimals) {
+    var text = Number(value.toFixed(decimals)) === 0 ? "0" : value.toFixed(decimals);
+    return app.digits(text).replace("-", "−");
   }
 
   function svg(name, attributes) {
@@ -297,17 +310,19 @@
     function px(x) { return left + (x - graph.xmin) / (graph.xmax - graph.xmin) * w; }
     function py(y) { return top + (graph.ymax - y) / (graph.ymax - graph.ymin) * h; }
     var picture = svg("svg", { viewBox: "0 0 " + width + " " + height, "class": "plot", role: "img", "aria-label": graph.function });
-    for (var i = 0; i <= 4; i++) {
-      var gx = left + i * w / 4, gy = top + i * h / 4;
-      picture.appendChild(svg("line", { x1: gx, y1: top, x2: gx, y2: top + h, "class": "plot-grid" }));
-      picture.appendChild(svg("line", { x1: left, y1: gy, x2: left + w, y2: gy, "class": "plot-grid" }));
-      var xLabel = svg("text", { x: gx, y: height - 8, "text-anchor": "middle", "class": "plot-label" });
-      xLabel.textContent = niceNumber(graph.xmin + i * (graph.xmax - graph.xmin) / 4);
-      var yLabel = svg("text", { x: left - 4, y: gy + 4, "text-anchor": "end", "class": "plot-label" });
-      yLabel.textContent = niceNumber(graph.ymax - i * (graph.ymax - graph.ymin) / 4);
-      picture.appendChild(xLabel);
-      picture.appendChild(yLabel);
-    }
+    var xTicks = ticks(graph.xmin, graph.xmax), yTicks = ticks(graph.ymin, graph.ymax);
+    xTicks.values.forEach(function (x) {
+      picture.appendChild(svg("line", { x1: px(x), y1: top, x2: px(x), y2: top + h, "class": "plot-grid" }));
+      var label = svg("text", { x: px(x), y: height - 8, "text-anchor": "middle", "class": "plot-label" });
+      label.textContent = tickLabel(x, xTicks.decimals);
+      picture.appendChild(label);
+    });
+    yTicks.values.forEach(function (y) {
+      picture.appendChild(svg("line", { x1: left, y1: py(y), x2: left + w, y2: py(y), "class": "plot-grid" }));
+      var label = svg("text", { x: left - 4, y: py(y) + 4, "text-anchor": "end", "class": "plot-label" });
+      label.textContent = tickLabel(y, yTicks.decimals);
+      picture.appendChild(label);
+    });
     if (graph.xmin <= 0 && graph.xmax >= 0) picture.appendChild(svg("line", { x1: px(0), y1: top, x2: px(0), y2: top + h, "class": "plot-axis" }));
     if (graph.ymin <= 0 && graph.ymax >= 0) picture.appendChild(svg("line", { x1: left, y1: py(0), x2: left + w, y2: py(0), "class": "plot-axis" }));
     var path = "", last = null, count = graph.ys.length;
@@ -336,14 +351,17 @@
       var input = element("input", "range-field");
       input.type = "text";  // the phone's normal keyboard: its number keyboards may have no minus sign
       input.dir = "ltr";
-      input.value = String(Number(value.toPrecision(6)));
+      input.value = app.digits(String(Number(value.toPrecision(6))));
       input.setAttribute("aria-label", label);
       return input;
     }
     var from = field(low, t("app.range_from")), to = field(high, t("app.range_to"));
+    // Either digit style, "." or "٫", "-" or "−".
+    function number(text) {
+      return Number(text.replace(/[۰-۹]/g, function (d) { return "۰۱۲۳۴۵۶۷۸۹".indexOf(d); }).replace("٫", ".").replace("−", "-"));
+    }
     function apply() {
-      var a = Number(from.value.replace(/[۰-۹]/g, function (d) { return "۰۱۲۳۴۵۶۷۸۹".indexOf(d); }).replace("٫", ".")),
-          b = Number(to.value.replace(/[۰-۹]/g, function (d) { return "۰۱۲۳۴۵۶۷۸۹".indexOf(d); }).replace("٫", "."));
+      var a = number(from.value), b = number(to.value);
       if (isFinite(a) && isFinite(b) && b > a) move(a, b);
       else app.toast(t("app.failed"));
     }
