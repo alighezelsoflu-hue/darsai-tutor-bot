@@ -156,10 +156,17 @@
   }
 
   // ---- Telegram's main and back buttons (the page's own buttons without a bridge) ----
-  var mainAction = null;
+  var mainAction = null, mainLabel = "", mainDanger = false;
 
   function setMainButton(action, label, danger) {
+    if (overlaySaved) {
+      // A sheet is open: the screen's main button waits until it closes.
+      overlaySaved = [action, label || "", !!danger];
+      return;
+    }
     mainAction = action;
+    mainLabel = label || "";
+    mainDanger = !!danger;
     if (!bridge) return;
     var setup = { is_visible: !!action, is_active: !!action, text: label || "" };
     if (danger) { setup.color = "#e53935"; setup.text_color = "#ffffff"; }
@@ -173,7 +180,26 @@
   }
 
   function setBackButton(visible) {
-    if (bridge) postEvent("web_app_setup_back_button", { is_visible: visible });
+    if (bridge && !overlaySaved) postEvent("web_app_setup_back_button", { is_visible: visible });
+  }
+
+  // A sheet over the screen (the 🧰 toolbox): while it is open the screen's main button is hidden and back closes
+  // it. Returns the function that closes it (close: what the sheet does to go away).
+  var overlayClose = null, overlaySaved = null;
+
+  function openOverlay(close) {
+    var saved = [mainAction, mainLabel, mainDanger];
+    setMainButton(null);
+    setBackButton(true);
+    overlaySaved = saved;
+    overlayClose = function () {
+      var restore = overlaySaved;
+      overlayClose = overlaySaved = null;
+      close();
+      setMainButton(restore[0], restore[1], restore[2]);
+      setBackButton(route().split("/").length > 1);
+    };
+    return overlayClose;
   }
 
   // ---- routes: #today, #courses, #courses/<id>, #courses/math/…, #konkur, #progress, #profile, #profile/privacy,
@@ -193,6 +219,7 @@
   }
 
   function goBack() {
+    if (overlayClose) return overlayClose();
     var parts = route().split("/");
     if (parts.length < 2) return;
     if (depth > 0) {
@@ -243,18 +270,22 @@
     request(path, body).then(function (result) {
       busy = false;
       document.body.className = "";
-      if (result.status === 401) return showMessage("app.reopen", false);
-      if (result.status === 403) return showMessage("app.closed", false);
       if (result.status === 200) return done(result.json);
       if (failed && failed(result.status, result.json)) return;
-      haptic("error");
-      toast(t(result.status === 429 ? "app.slow" : result.status === 409 ? "app.need_chat" : "app.failed"));
+      problem(result.status);
     }).catch(function () {
       busy = false;
       document.body.className = "";
-      haptic("error");
-      toast(t("app.offline"));
+      problem(0);
     });
+  }
+
+  // What the student hears when a request fails (status 0: no connection).
+  function problem(status) {
+    if (status === 401) return showMessage("app.reopen", false);
+    if (status === 403) return showMessage("app.closed", false);
+    haptic("error");
+    toast(t(status === 0 ? "app.offline" : status === 429 ? "app.slow" : "app.failed"));
   }
 
   function update(path, body) {
@@ -263,15 +294,6 @@
       haptic("success");
       toast(t("app.saved"));
       render();
-    });
-  }
-
-  // A tool that still opens in the chat until step 4 (🧑‍🏫 Ask the tutor, 🧮 Solve, 📈 Plot): the bot sends it, and
-  // the app closes. topic: the lesson's, for the tutor.
-  function handoff(action, topic) {
-    change("/api/me/handoff", topic ? { action: action, topic: topic } : { action: action }, function () {
-      haptic("success");
-      if (!postEvent("web_app_close", {})) toast(t("app.sent"));
     });
   }
 
@@ -310,9 +332,9 @@
     add(main, chips, element("h2", "", t("app.tools")));
     var tools = element("div", "tools");
     day.tools.forEach(function (tool) {
-      tools.appendChild(button(tool.label, "secondary", function () { handoff(tool.action); }));
+      tools.appendChild(button(tool.label, "secondary", function () { go("courses/math/" + tool.action); }));
     });
-    add(main, tools, element("p", "hint", t("app.in_chat")), primary(next.label, function () { practice(next.topic); }));
+    add(main, tools, primary(next.label, function () { practice(next.topic); }));
   }
 
   // ---- 📚 Courses and 🎯 Konkur ----
@@ -388,21 +410,127 @@
     add(main, button(data.labels.cancel, "wide secondary", goBack));
   }
 
+  // ---- a math field: the keypad, or the phone's keyboard (⌨️). Practice's answer and Solve's equation ----
+  var SUPERSCRIPT = "⁰¹²³⁴⁵⁶⁷⁸⁹", PERSIAN = "۰۱۲۳۴۵۶۷۸۹";
+  // The keys, left to right in both languages. "kb": the phone's keyboard; "del": delete the last character.
+  var KEYS = ["7", "8", "9", "(", ")", "4", "5", "6", "x", "²", "1", "2", "3", "+", "−", "0", ".", ",", "/", "^",
+              "√", "kb", "del"];
+
+  // x^3 shows as x³ (the text itself keeps "^").
+  function pretty(value) {
+    return value.replace(/\^([0-9۰-۹]+)/g, function (all, power) {
+      return power.replace(/[0-9۰-۹]/g, function (d) {
+        var at = PERSIAN.indexOf(d);
+        return SUPERSCRIPT.charAt(at >= 0 ? at : Number(d));
+      });
+    });
+  }
+
+  function keyText(key) {
+    if (/[0-9]/.test(key)) return lang === "fa" ? PERSIAN.charAt(Number(key)) : key;
+    if (key === ",") return lang === "fa" ? "، " : ", ";
+    if (key === "=") return " = ";
+    return key;  // "." in both languages: the Persian decimal mark ٫ looks like the "/" key beside it
+  }
+
+  // state: {value, phone, focus}, kept by the screen across redraws. options: {label, equals ("=" in place of ","),
+  // enter: what Enter on the phone's keyboard does}.
+  function mathInput(state, options) {
+    var box = add(element("div", "answer-box"), element("div", "strong", options.label));
+    if (!state.phone) {
+      var display = element("div", "answer", pretty(state.value));
+      display.dir = "ltr";
+      display.setAttribute("role", "status");
+      return add(box, display, keypad(state, display, options.equals));
+    }
+    var input = element("input", "answer");
+    input.type = "text";
+    input.dir = "ltr";
+    input.value = state.value;
+    input.maxLength = 200;
+    input.setAttribute("autocomplete", "off");
+    input.setAttribute("autocapitalize", "off");
+    input.setAttribute("aria-label", options.label);
+    input.addEventListener("input", function () { state.value = input.value; });
+    input.addEventListener("keydown", function (event) {
+      if (event.keyCode === 13) {
+        event.preventDefault();
+        options.enter();
+      }
+    });
+    if (state.focus) {
+      state.focus = false;
+      setTimeout(function () { input.focus(); }, 0);
+    }
+    return add(box, input, button(t("app.keypad"), "link", function () {
+      state.phone = false;
+      render();
+    }));
+  }
+
+  function keypad(state, display, equals) {
+    var pad = element("div", "keypad");
+    pad.dir = "ltr";
+    KEYS.forEach(function (key) {
+      if (equals && key === ",") key = "=";
+      var label = key === "kb" ? "⌨️" : key === "del" ? "⌫" : keyText(key).replace(/\s/g, "");
+      var node = button(label, "key" + (/[0-9.]/.test(key) ? "" : " op") + (key === "kb" || key === "del" ? " two" : ""), function () {
+        if (key === "kb") {
+          state.phone = true;
+          state.focus = true;
+          return render();
+        }
+        if (key === "del") state.value = state.value.replace(/\s+$/, "").slice(0, -1);
+        else if (state.value.length < 100) state.value += keyText(key);
+        display.textContent = pretty(state.value);
+      });
+      if (key === "kb") node.setAttribute("aria-label", t("app.keyboard"));
+      if (key === "del") node.setAttribute("aria-label", t("app.erase"));
+      add(pad, node);
+    });
+    return pad;
+  }
+
   // ---- sections: a live course's screens, loaded the first time they open ----
-  var sections = {}, loading = {};
+  // Its styles (sections/<name>.css) and its script (sections/<name>.js); done(ok) when both are there.
+  var sections = {}, loading = {}, styled = {};
 
   function loadSection(name, done) {
     if (loading[name]) return;
     loading[name] = true;
-    var script = document.createElement("script");
-    script.src = "/app/sections/" + name + ".js";
-    script.onload = function () { loading[name] = false; done(!!sections[name]); };
-    script.onerror = function () {
+    var pending = 0, ok = true;
+    function fetchFile(node, failed) {
+      pending++;
+      node.onload = function () { loaded(); };
+      node.onerror = function () {
+        ok = false;
+        node.parentNode.removeChild(node);
+        failed();
+        loaded();
+      };
+      document.head.appendChild(node);
+    }
+    function loaded() {
+      if (--pending) return;
       loading[name] = false;
-      script.parentNode.removeChild(script);
-      done(false);
-    };
-    document.head.appendChild(script);
+      done(ok && !!sections[name]);
+    }
+    if (!styled[name]) {
+      var sheet = document.createElement("link");
+      sheet.rel = "stylesheet";
+      sheet.href = "/app/sections/" + name + ".css";
+      styled[name] = true;
+      fetchFile(sheet, function () { styled[name] = false; });
+    }
+    if (!sections[name]) {
+      var script = document.createElement("script");
+      script.src = "/app/sections/" + name + ".js";
+      fetchFile(script, function () {});
+    }
+    if (!pending) {
+      loading[name] = false;
+      done(!!sections[name]);
+    }
   }
 
   function section(name, parts) {
@@ -441,7 +569,11 @@
     main.textContent = "";
     setMainButton(null);
     setBackButton(!!sub);
-    if (sub && !bridge) add(main, button("‹ " + t("app.back"), "link", goBack));
+    var tool = parts[2] === "tutor" || parts[2] === "solve" || parts[2] === "plot";
+    var bar = element("div", "topbar");
+    if (sub && !bridge) add(bar, button("‹ " + t("app.back"), "link", goBack));
+    if (tab === "today" || (live && sub === "math" && !tool)) add(bar, toolboxButton(parts));
+    if (bar.firstChild) add(main, bar);
     drawTabs(tab);
     if (live) section(sub, parts.slice(2));
     else if (tab === "courses" && course(sub)) soon(course(sub));
@@ -456,7 +588,24 @@
     window.scrollTo(0, 0);
   }
 
-  window.addEventListener("hashchange", render);
+  window.addEventListener("hashchange", function () {
+    if (overlayClose) overlayClose();
+    render();
+  });
+
+  // 🧰 Ask the tutor, Solve and Plot over any of these screens (sections/tools.js). From a lesson or a question,
+  // the tutor is about its topic.
+  function toolboxButton(parts) {
+    var topic = parts[2] === "learn" || parts[2] === "practice" ? parts[3] || "" : "";
+    var node = button("🧰", "toolbox", function () {
+      loadSection("tools", function (ok) {
+        if (ok) sections.tools.sheet(topic);
+        else problem(0);
+      });
+    });
+    node.setAttribute("aria-label", t("app.tools"));
+    return node;
+  }
 
   // ---- how long it took ----
   function now() { return window.performance && performance.now ? performance.now() : 0; }
@@ -499,8 +648,8 @@
   window.DarsAI = {
     register: function (name, drawer) { sections[name] = drawer; },
     t: t, digits: digits, element: element, button: button, add: add, bar: bar, toast: toast, haptic: haptic,
-    primary: primary, change: change, handoff: handoff, go: go, goBack: goBack, render: render, route: route,
-    main: main,
+    primary: primary, change: change, request: request, problem: problem, go: go, goBack: goBack, render: render,
+    route: route, main: main, section: section, mathInput: mathInput, pretty: pretty, openOverlay: openOverlay,
     data: function () { return data; },
     setData: function (json) { data = json; },
     lang: function () { return lang; },

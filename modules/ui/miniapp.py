@@ -9,22 +9,20 @@ reply to /app.
   never loads is counted as well (route app:x).
 - close_for(): someone who opens the app but may not use it (a tester taken out of MINIAPP_TESTER_IDS) gets the
   default menu button back.
-- handoff(): until step 4, the app's tools (🧑‍🏫 Ask the tutor, 🧮 Solve, 📈 Plot) open in the student's private
-  chat, through the same screens as the buttons (Screen.direct). ▶️ Continue and 📐 Math work in the app since
-  step 3. bind() says which Application sends them and on which event loop it runs
-  (run_local.py serves the app from another thread).
+- bind(): which Application the app's requests use (🗑 Delete my data, removing the 📚 button) and on which event
+  loop it runs (run_local.py serves the app from another thread). Since step 4 everything the app does happens in
+  the app: nothing hands off to the chat.
 
 The page and its API are in modules/webapp.py and modules/app_views.py; the measurements in modules/miniapp.py.
 """
 
 import asyncio
 import logging
-from types import SimpleNamespace
 from typing import List, Optional
 
 from telegram import InlineKeyboardButton, MenuButtonDefault, MenuButtonWebApp, Update, WebAppInfo
 from telegram.constants import ChatType
-from telegram.error import BadRequest, Forbidden, TelegramError
+from telegram.error import TelegramError
 from telegram.ext import ContextTypes
 
 import config
@@ -32,7 +30,6 @@ from modules.i18n import t
 from modules.miniapp import allowed, record_failure
 from modules.miniapp import testers as testers  # re-exported: the ui used to define it
 
-from . import tools
 from .core import Screen, student_language
 
 logger = logging.getLogger(__name__)
@@ -116,24 +113,8 @@ async def app_route(screen: Screen, args: List[str]) -> None:
 # From the app to the chat
 # ------------------------------------------------------------
 
-# What the app may open in the chat, and the screen each one shows there (topic: 📘 Learn's lesson, for the tutor).
-HANDOFFS = {
-    "tutor": lambda screen, topic: tools.tutor_route(screen, [topic] if topic else []),
-    "solve": lambda screen, topic: tools.solve_route(screen, []),
-    "plot": lambda screen, topic: tools.plot_route(screen, []),
-}
-
 _application = None
 _loop: Optional[asyncio.AbstractEventLoop] = None
-
-
-class HandoffFailed(Exception):
-    """The chat couldn't get the screen. code: "chat" (the student hasn't started the bot, or blocked it),
-    "telegram" (anything else), "unavailable" (no bot in this process)."""
-
-    def __init__(self, code: str):
-        super().__init__(code)
-        self.code = code
 
 
 def bind(application, loop: Optional[asyncio.AbstractEventLoop] = None) -> None:
@@ -156,30 +137,6 @@ async def on_bot_loop(coroutine):
     if loop is None or loop is current or loop.is_closed():
         return await coroutine
     return await asyncio.wrap_future(asyncio.run_coroutine_threadsafe(coroutine, loop))
-
-
-async def handoff(user_id: int, action: str, lang: str, topic: str = "") -> None:
-    """Show one of HANDOFFS in the student's private chat. Raises HandoffFailed."""
-    if _application is None:
-        raise HandoffFailed("unavailable")
-    show = HANDOFFS[action]
-
-    async def run():
-        screen = Screen.direct(SimpleNamespace(bot=_application.bot, application=_application), user_id, lang)
-        try:
-            await show(screen, topic)
-        except (Forbidden, BadRequest) as error:
-            # Blocked, or never started: the bot can't write first ("Chat not found" when it never had an update).
-            if isinstance(error, Forbidden) or "chat not found" in str(error).lower():
-                logger.info("Could not hand %s over to the chat of user %s: %s", action, user_id, error)
-                raise HandoffFailed("chat")
-            logger.warning("Could not hand %s over to the chat of user %s: %s", action, user_id, error)
-            raise HandoffFailed("telegram")
-        except TelegramError as error:
-            logger.warning("Could not hand %s over to the chat of user %s: %s", action, user_id, error)
-            raise HandoffFailed("telegram")
-
-    await on_bot_loop(run())
 
 
 async def close_for(user_id: int) -> None:

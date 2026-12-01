@@ -19,7 +19,7 @@ from telegram import InlineKeyboardMarkup, Update
 from telegram.ext import ContextTypes
 
 from config import BOT_NAME, FREE_DAILY_AI_LIMIT
-from modules.i18n import local_digits
+from modules.i18n import local_digits, t
 from modules.premium import CHOICES, get_choices, set_choice
 
 from .core import Screen
@@ -59,7 +59,12 @@ def premium_text(screen: Screen, picks: List[str]) -> str:
 
 
 def limit_text(screen: Screen) -> str:
-    return screen.t("ai.limit", limit=local_digits(screen.lang, FREE_DAILY_AI_LIMIT))
+    return limit_text_for(screen.lang)
+
+
+def limit_text_for(lang: str) -> str:
+    """The tutor's daily-limit message (the chat and the Mini App)."""
+    return t(lang, "ai.limit", limit=local_digits(lang, FREE_DAILY_AI_LIMIT))
 
 
 def limit_offer(screen: Screen, picks: List[str]) -> Tuple[str, InlineKeyboardMarkup]:

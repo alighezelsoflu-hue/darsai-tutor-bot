@@ -9,12 +9,12 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 from telegram import MenuButtonDefault, MenuButtonWebApp
-from telegram.error import BadRequest, Forbidden, TimedOut
+
 from telegram.ext import ExtBot
 
 import config
 import main
-from modules import activity, app_views, input_mode, miniapp, notify, premium, ratelimit, stats, student
+from modules import activity, app_views, miniapp, notify, premium, ratelimit, stats, student
 from modules.activity import utc_today
 from modules.i18n import t
 from modules.math import shared
@@ -85,7 +85,8 @@ class AccessTests(AppTestCase):
     def test_launch_data_is_needed_everywhere(self):
         for path in ("/api/me", "/api/me/progress"):
             self.assertEqual(self.client.get(path).status_code, 401)
-        for path in ("/api/me/settings", "/api/me/premium", "/api/me/notify", "/api/me/handoff", "/api/me/delete"):
+        for path in ("/api/me/settings", "/api/me/premium", "/api/me/notify", "/api/me/delete", "/api/me/tutor",
+                     "/api/me/tutor/clear", "/api/me/solve", "/api/me/solve/explain", "/api/me/plot"):
             self.assertEqual(self.client.post(path, json={}).status_code, 401, path)
 
     def test_only_testers_and_admins_while_it_is_not_for_everyone(self):
@@ -222,53 +223,13 @@ class ChangeTests(AppTestCase):
         self.assertEqual(self.client.post("/api/me/notify", json={"course": "x" * 2000}, headers=headers).status_code, 413)
 
 
-class HandoffTests(AppTestCase):
-    def handoff(self, action):
-        return self.post("/api/me/handoff", {"action": action})
-
-    def test_the_tools_open_in_the_chat(self):
-        """Until step 4: ▶️ Continue and 📐 Math work in the app since step 3 (tests/test_miniapp_math.py)."""
-        for action in ("tutor", "solve", "plot"):
-            self.assertEqual(self.handoff(action).json(), {"ok": True})
-            self.assertEqual(input_mode.get_input_mode(STUDENT, STUDENT)["mode"], action)
-            self.assertEqual(self.send_message.call_args.args[0], STUDENT, "a new message in the student's private chat")
-        for action in ("continue", "math"):
-            self.assertEqual(self.handoff(action).status_code, 400, action)
-
-    def test_the_tutor_about_a_lesson(self):
-        response = self.post("/api/me/handoff", {"action": "tutor", "topic": "quadratics"})
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(input_mode.get_input_mode(STUDENT, STUDENT)["topic"], "quadratics", "the lesson's memory topic")
-        self.assertIn(t("en", "topic.quadratics"), self.send_message.call_args.args[1])
-        for body in ({"action": "tutor", "topic": "astrology"}, {"action": "solve", "topic": "quadratics"}):
-            self.assertEqual(self.post("/api/me/handoff", body).status_code, 400, body)
-
-    def test_in_the_student_s_language(self):
-        student.set_language(STUDENT, "fa")
-        self.handoff("tutor")
-        self.assertIn("معلم", self.send_message.call_args.args[1])
-
-    def test_a_student_who_never_started_the_bot(self):
-        self.send_message.side_effect = Forbidden("bot can't initiate conversation with a user")
-        response = self.handoff("tutor")
-        self.assertEqual((response.status_code, response.json()["detail"]), (409, "chat"))
-
-    def test_a_student_the_bot_never_had_an_update_from(self):
-        """Once the app is for everyone, the 📚 button can be opened before pressing Start."""
-        self.send_message.side_effect = BadRequest("Chat not found")
-        response = self.handoff("tutor")
-        self.assertEqual((response.status_code, response.json()["detail"]), (409, "chat"))
-
-    def test_other_telegram_failures(self):
-        for error in (BadRequest("Message is too long"), TimedOut()):
-            self.send_message.side_effect = error
-            with self.assertLogs("modules.ui.miniapp", "WARNING"):
-                response = self.handoff("tutor")
-            self.assertEqual((response.status_code, response.json()["detail"]), (502, "telegram"), error)
-
-    def test_unknown_actions(self):
-        for action in ("stats", "", None):
-            self.assertEqual(self.post("/api/me/handoff", {"action": action}).status_code, 400)
+class BotLoopTests(AppTestCase):
+    def test_nothing_hands_off_to_the_chat_any_more(self):
+        """Step 4: the tutor, Solve and Plot work in the app (tests/test_miniapp_tools.py)."""
+        for action in ("continue", "tutor", "solve", "plot", "math"):
+            self.assertEqual(self.post("/api/me/handoff", {"action": action}).status_code, 404, action)
+        self.send_message.assert_not_called()
+        self.assertFalse(hasattr(miniapp_ui, "HANDOFFS"))
 
     def test_on_the_bot_s_own_event_loop(self):
         """run_local.py serves the app from another thread: the bot's calls run on the polling loop."""

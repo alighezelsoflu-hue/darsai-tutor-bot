@@ -1,0 +1,20 @@
+/* 📐 Math (sections/math.js): the room, Learn and Practice. Loaded with the section. */
+.room-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+.room-head h1 { margin: 0; }
+.room-head button.chip { margin: 0; }
+.suggest .badges { align-items: center; margin: 4px 0 0; }
+.suggest button { margin-top: 10px; }
+.tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+button.tile {
+  margin: 0; min-height: 84px; display: flex; flex-direction: column; align-items: flex-start; gap: 4px;
+  color: var(--text); background: var(--section); text-align: start; border-radius: 14px;
+}
+button.tile.soon { opacity: 0.75; }
+.hints { margin: 0 0 12px; padding-inline-start: 22px; }
+.hints li::marker { content: "💡 "; }
+button.solution { display: block; margin: 14px auto 0; }
+.headline { font-size: 1.3rem; font-weight: 700; margin: 4px 0 12px; }
+.headline.right { color: var(--right); }
+.headline.wrong { color: var(--danger); }
+.steps { list-style: none; margin: 0 0 12px; padding: 0; }
+.steps li { margin: 0 0 8px; }
