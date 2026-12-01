@@ -10,7 +10,11 @@ notice, the next time they use the bot in a private chat (keyboard_notice, befor
 welcome and finishing setup bring the keyboard too, so they count. KEYBOARD_VERSION is the current one:
 raise it when the bottom keyboard changes and add a new notice text.
 
+A new student the Mini App is open to (miniapp.allowed) gets, instead, a short welcome with "📚 Open DarsAI" (the
+app asks the same three questions, webapp's /api/me/setup) and "Continue in the chat" (su:s, these questions).
+
 Routes:
+    su:s              "Continue in the chat" under the app welcome: the setup questions here
     su:l:<language>   question 1 answered: the interface language
     su:v:<level>      question 2 answered: the level
     su:c:<course>     question 3 answered: setup is done
@@ -57,6 +61,13 @@ async def ask_language(screen: Screen) -> None:
     await s.send(s.t("setup.language", bot=BOT_NAME), s.keyboard([buttons]))
 
 
+async def app_welcome(screen: Screen, app_button) -> None:
+    """/start for a new student the app is open to: open the app, or continue here with the setup questions."""
+    s = screen
+    markup = s.keyboard([[app_button], [s.button(s.t("btn.setup_chat"), "su", "s")]])
+    await s.send(s.t("start.app_welcome", bot=BOT_NAME), markup)
+
+
 async def ask_level(screen: Screen) -> None:
     s = screen
     # One per row: some level names are too long for half a phone screen.
@@ -87,7 +98,9 @@ async def finish(screen: Screen, course_id: str) -> None:
 async def setup_route(screen: Screen, args: List[str]) -> None:
     action = args[0] if args else ""
     value = args[1] if len(args) > 1 else ""
-    if action == "l" and value in UI_LANGUAGES:
+    if action == "s":
+        await ask_language(screen)
+    elif action == "l" and value in UI_LANGUAGES:
         await asyncio.to_thread(set_language, screen.user_id, value)
         screen.lang = value
         await ask_level(screen)

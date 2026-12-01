@@ -22,7 +22,7 @@ from modules.courses import COURSES, COMING_SOON
 from modules.i18n import LANGUAGE_NAMES, UI_LANGUAGES, detect_language, is_rtl, level_label, local_digits, t
 from modules.math.shared import get_active_question, get_mastery, get_user_level, normalize_level, set_user_level
 from modules.math.topics import LEVEL_ORDER, TOPIC_LEVEL, topics_for_level
-from modules.student import get_student, set_language
+from modules.student import finish_setup, get_student, set_language
 from modules.ui.courses import continue_plan
 from modules.ui.practice import current_question, topic_label, where_text
 from modules.ui.privacy import policy_body
@@ -229,6 +229,8 @@ def me_payload(user_id: int, telegram_language: Optional[str]) -> Dict:
     return {
         "lang": lang,
         "bot": BOT_NAME,
+        # False: the student hasn't answered the setup questions (in the chat or the app): the app's welcome first.
+        "setup_done": bool(student["setup_done"]),
         "labels": labels(lang),
         "today": today_payload(lang, level, mastery, question, activity, today),
         "courses": courses_payload(lang, notify.wanted(user_id)),
@@ -258,6 +260,17 @@ def change_pick(user_id: int, choice: str, picked: bool, lang: str, source: str 
     if source not in PICK_SOURCES:
         raise BadChange(f"Unknown source: {source!r}")
     premium.set_choice(user_id, choice, picked, source, lang)
+
+
+def finish_welcome(user_id: int, course: str, lang: str) -> None:
+    """The app's welcome, its last answer: the first course. A 🔜 course saves 🔔 Notify me (the student lands on
+    🏠 Today, not on the course's 🔜 screen). Then setup is done, as when the chat's setup questions are answered,
+    with no bottom keyboard yet: the chat sends it with the student's first message there (setup.keyboard_notice)."""
+    if course not in COURSES:
+        raise BadChange(f"Unknown course: {course!r}")
+    if course in COMING_SOON:
+        notify.add_notice(user_id, course, lang)
+    finish_setup(user_id, 0)
 
 
 def ask_notice(user_id: int, course: str, lang: str) -> None:

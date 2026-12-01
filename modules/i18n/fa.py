@@ -25,6 +25,7 @@ STRINGS = {
     "setup.level": "قدم ۲ از ۳\n🎓 الان چی می‌خونی؟\nدرس‌ها و سؤال‌ها بر اساس همین انتخاب می‌شن. هر وقت خواستی می‌تونی عوضش کنی.",
     "setup.course": "قدم ۳ از ۳\n📚 با کدوم درس شروع کنیم؟",
     "setup.done": "✅ همه‌چی آماده‌ست! پایین صفحه، «🏠 منو» صفحه‌ی اصلی رو باز می‌کنه و «▶️ ادامه» تو رو می‌بره همون‌جا که بودی.",
+    "start.app_welcome": "👋 به {bot} خوش اومدی 🎓\nفقط جواب نه، یادگیری واقعی.\n\nبرنامه رو باز کن: زبان و پایه‌ت رو انتخاب کن و همین الان تمرین رو شروع کن.",
 
     # Course hubs (the course names are in modules/courses.py)
     "hub.mastery": "📊 تسلط {bar} {percent}٪",
@@ -78,6 +79,8 @@ STRINGS = {
     "btn.practice_named": "✍️ تمرین: {topic}",
     "btn.learn_topics": "📚 درس‌ها",
     "btn.explain": "🧑‍🏫 توضیح قدم‌به‌قدم",
+    "btn.open_darsai": "📚 باز کردن DarsAI",
+    "btn.setup_chat": "ادامه توی چت",
 
     # Settings
     "settings.text": "⚙️ تنظیمات\n\nزبان: {language}\nسطح: {level}",
@@ -186,6 +189,15 @@ STRINGS = {
     "app.gain": "+{gain}٪",
     "app.streak_short": "{days} روز",
     "app.streak_short_one": "{days} روز",
+    # Plan B: the welcome in the app (sections/welcome.js).
+    "app.welcome_title": "به DarsAI خوش اومدی",
+    "app.welcome_tagline": "فقط جواب نه، یادگیری واقعی.",
+    "app.welcome_step": "قدم {n} از ۳",
+    "app.welcome_language": "با چه زبانی راحت‌تری؟",
+    "app.welcome_level": "الان چی می‌خونی؟",
+    "app.welcome_level_hint": "درس‌ها و سؤال‌ها بر اساس همین انتخاب می‌شن. هر وقت خواستی می‌تونی عوضش کنی.",
+    "app.welcome_course": "با کدوم درس شروع کنیم؟",
+    "app.welcome_course_hint": "ریاضی آماده‌ست. بقیه که آماده شدن خبرت می‌کنم.",
 
     # Practice topics and difficulty
     "topic.linear_equations": "معادله‌ی درجه اول",
