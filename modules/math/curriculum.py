@@ -23,6 +23,7 @@ from typing import Dict, List, Optional, Tuple
 
 from modules.i18n import level_label, local_digits, t
 
+from .demo import NAMES as DEMO_NAMES
 from .grades import CHOICES, GRADE_LEVEL, GRADES, LEVEL_GRADE, STREAM_GRADES, STREAMS, split_choice
 from .topics import TOPIC_LEVEL, TOPIC_MODULES, topics_for_level
 
@@ -696,7 +697,11 @@ def _lang(lang: str) -> str:
 
 def topic_name(lang: str, topic: str) -> str:
     entry = TOPICS.get(topic)
-    return entry.names[_lang(lang)] if entry else topic
+    if entry:
+        return entry.names[_lang(lang)]
+    if topic in DEMO_NAMES:  # an admin's demonstration question (demo.py)
+        return DEMO_NAMES[topic][0 if lang == "fa" else 1]
+    return topic
 
 
 def chapter_name(lang: str, chapter_id: str) -> str:

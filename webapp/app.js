@@ -672,7 +672,7 @@
     },
     t: t, digits: digits, element: element, button: button, add: add, bar: bar, toast: toast, haptic: haptic,
     primary: primary, change: change, request: request, problem: problem, go: go, goBack: goBack, render: render,
-    route: route, main: main, section: section, openOverlay: openOverlay, showMessage: showMessage,
+    route: route, main: main, section: section, load: loadSection, openOverlay: openOverlay, showMessage: showMessage,
     postEvent: postEvent, course: course, icon: icon, plain: plain, skeleton: skeleton, ring: ring,
     celebrate: celebrate,
     data: function () { return data; },

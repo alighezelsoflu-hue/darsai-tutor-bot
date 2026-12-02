@@ -30,8 +30,9 @@ the mockups is a draft.
 | 4 | 🧑‍🏫 Ask the tutor, 🧮 Solve, 📈 Plot and the toolbox in the app; no hand-offs remain | Live for testers (PR #14; iPhone back fix PR #15) |
 | A | The night-sky look (option 2 of the visual style) | Live for testers (PR #16) |
 | B | The welcome in the app (language, grade, first course) and a faster start | Live for testers (PR #17) |
-| 5 | Topics by grade: single grades and streams, chapters in the book's order, every topic through the tutor, search | Approved 2026-12-02; building on `app-5-topics`; nothing live before the owner corrects the topic lists |
-| 6 | 🎯 Konkur mock tests (Math first) | Planned |
+| 5 | Topics by grade: single grades and streams, chapters in the book's order, every topic through the tutor, search | Live (PR #18, 2026-12-02); the app part for testers |
+| 6 | Math content for every level: lessons and practice for all 263 topics that are tutor only, in batches by grade | Approved 2026-12-02; batch 0 being built on `app-6-content` |
+| 7 | 🎯 Konkur mock tests (Math first) | Planned, after step 6's 10th to 12th batches |
 
 ## Rules for every step
 
@@ -597,7 +598,7 @@ the app saves the notice straight away, because the student lands on 🏠 Today 
    `btn.open_darsai`, `btn.setup_chat`), for the owner to change before anyone sees them.
 4. **Who gets the app welcome on /start**: every new student the app is open to (`miniapp.allowed`).
 
-## Step 5: topics by grade (approved, being built)
+## Step 5: topics by grade (live)
 
 The owner approved the design on 2 December 2026: the canvas's "Topics by grade" page, screens T1 to T4, with the
 green "Chosen" note. The same day the owner said "Yes, all of them" to this plan's ten open decisions (all as
@@ -619,7 +620,7 @@ What the owner decided:
 
 The 🎯 Konkur tab doesn't change in this step.
 
-### As built (2 December 2026, on `app-5-topics`, not committed)
+### As built (2 December 2026: commit 1bfe85f, PR #18)
 
 Built as planned, with these differences:
 - **Routes**: a topic is `#courses/math/topic/<topic>[/<chapter>]` (the topic first, so a practice result's 📚 Topics
@@ -938,7 +939,219 @@ stream (and "not answered yet"), and the ten topics with the most «خبرم ک�
    معلم» and «تمرین به‌زودی»; the short stream labels «یازدهم ریاضی» / «یازدهم تجربی» on buttons.
 10. **«خبرم کن» stays once tapped** (Delete my data removes it), and `/stats` gets the two new lines.
 
-## Step 6: Konkur mock tests (Math first)
+## Step 6: math content for every level (approved; batch 0 being built)
+
+The owner's goal (2 December 2026): lessons and practice for every topic in the curriculum map, so that no topic stays
+"tutor only". Today 5 of the 268 topics have practice; 263 don't. The Eduorium design is parked; nothing here builds
+for it. One branch per batch from `develop`; each batch stops for the review session's review, the owner's review page
+and the owner's test on the live bot (now the normal test, see the Eduorium note), and is pushed only on the owner's
+word.
+
+### The owner's decisions (2 December 2026: "Yes, all four")
+
+1. **Order**: 12th → 10th → 11th → 9th → 8th → 7th → university.
+2. **Multiple choice** for conceptual topics (definitions, geometric reasoning, reading charts); generators with easy,
+   medium and hard wherever the math is computational.
+3. **One grade per release**, each with a review page for the owner.
+4. **The Konkur mock tests** (now step 7) come after the 10th to 12th batches.
+
+### Content rules
+
+- **No AI-written questions at run time.** Generators are code; multiple-choice banks are written offline during the
+  build, checked by the harness (below) and reviewed by the owner on the batch's review page. The tutor stays the only
+  AI in practice.
+- **Generators work backwards** where they can: pick the answer, build the question from it, so the answer and every
+  step are known exactly (today's generators already do this). The harness then checks the answer a second, independent
+  way.
+- **Every topic gets**: a lesson (a short intro, one or more worked examples, the three "In this lesson" points and the
+  key formula), practice at the difficulties that make sense for it, a step-by-step solution for every question and
+  💡 hints (the steps' instructions without their formulas, as today).
+- **Step texts follow today's rules**: a step is `[key, params, formula]`; params are positive integers (`number_step`
+  for signs); the last step's formula shows the answer; formulas on their own line; no «·» next to a digit in Persian.
+- **Mastery, difficulty, tries and hints work as today** for every new question type (`practice_flow` stays the one
+  copy of the rules), except multiple choice's tries (open decision 1).
+
+### Batch 0: what every later batch needs (no new topics)
+
+**1. Question types.** Today an answer is a number or an expression in x, or several of them ("x = 2 or x = 3"),
+compared by value (`answers_match`). A question gains a `kind`, with one checker each on the server
+(`modules/math/answers.py`); the page and the chat never decide right or wrong. Every checker reads Persian and
+Arabic-Indic digits, Persian and English words, and ASCII stand-ins for symbols a phone keyboard lacks:
+
+| Kind | Example answers it accepts | Compared as |
+|---|---|---|
+| `value` (today's) | `5`, `-2, 3`, `12x - 1`, now also `π/6`, `2√3`, `∞`, `-∞` (`inf`, «بی‌نهایت»), «ندارد» / "none" (a limit that doesn't exist) | values at sample points (as today), ±∞ and "none" as their own values |
+| `choice` | one of four options (a button) | the option's index |
+| `interval` | `(-∞, 2] ∪ (3, +∞)`, `x ≤ 2 or x > 3`, `x < -1`, `-1 < x ≤ 4`, `R` / «همه‌ی اعداد», `∅` / «تهی» (`U` for ∪, `<=` for ≤, `inf` for ∞) | a union of intervals with their ends, after merging; ends by value |
+| `set` | `{1, 2, 3}`, `{a, b}`, `∅` | members in any order, numbers by value |
+| `point` | `(2, -3)`, `(1, 0, 4)` (also a vector's components) | each coordinate by value, in order |
+| `angle` | `30°`, `π/6`, `5π/4`; several: `π/6, 5π/6` | radians by value; `°` converts; a bare number is in the question's unit |
+
+The stored question gains `kind`, and for `choice` its `options` (four finished texts, each with the mistake it comes
+from) and the right index. The options are shuffled once, when the question is made, and stored in that order, so the
+chat, the app and a reload show the same order and the same letters (an option picked in the chat is the app's option
+with that letter). As today, the page gets the question without its answer: a `choice` question goes out without a
+"right" flag; the answer and the "why" of each wrong option come with the result.
+
+**2. What the student sees for the new types.**
+- **App**: a `choice` question shows four large option buttons (each formula in its own left-to-right box); tapping
+  one checks it (no Check button). The other kinds use the math field, with a keypad per kind that the server names
+  (`keys`): `interval` adds ( ) [ ] ∪ ∞ ≤ ≥ < >; `set` adds { } ∅; `point` adds ( ) and the comma; `angle` adds π
+  and °. Under the field, one line shows how to write the answer, with an example.
+- **Chat**: a `choice` question lists its options as «الف) … ب) … ج) … د)» / "A) … B) … C) … D)", each formula on its
+  own line, with four inline buttons (`c:math:prac:o:<question id>:<option>`, the question's owner only, mirrored in
+  Persian like every keyboard). The other kinds are typed, as today; the question shows how to write the answer with a
+  copyable example (like today's "two answers, separate them with a comma"), and text that can't be read uses no try
+  and gets the example again (today's rule).
+
+**3. Figures.** Questions and lessons that need a picture (a graph, a triangle with its angles, a circle, a bar chart,
+a solid) carry a figure description (`modules/math/figures.py`): the server turns it into plain shapes (polylines,
+segments, circles and arcs, filled regions, points and short labels) in a coordinate box. The app draws them as an SVG
+(like Plot today: the page never evaluates anything); the chat gets a PNG drawn by Pillow from the same shapes, sent
+before the question's text (both messages count for replies in groups). Labels inside a figure are Latin letters,
+digits and symbols only (A, B, x, 30°): Pillow can't shape Persian, and Persian words stay in the text. The figure
+drawer is its own small section script (`sections/figures.js`), loaded only when a figure first appears, so
+`math.js` stays inside its budget.
+
+**4. Lessons.** The lesson format grows without breaking today's five: `intro` blocks may carry a figure, and
+`examples` (a list) joins `example` (one). Lesson and bank texts live in a content file per topic, both languages side
+by side (`modules/math/content/<book>/<topic>.py`), instead of `i18n`: about 2,000 new texts would make `en.py` and
+`fa.py` unreadable, and a topic's text belongs with its generator. The generic step texts (`step.*`: "Subtract 5 from
+both sides") stay in `i18n` and are reused. The conditions (the review session's):
+- the same Persian rules apply inside them (formulas on their own lines with the left-to-right mark, positive step
+  params, `\u200e` before a /command, no «·» next to a digit), and the `i18n` tests (both languages, the same
+  `{placeholders}`, the /command check) run over them too;
+- each topic's content loads the first time it is used and stays cached (`importlib`), so the 268 modules aren't
+  imported at startup; the import time and memory are measured once and written in the "as built" notes;
+- CLAUDE.md names this exception next to the two existing ones (course names, the curriculum map).
+
+**5. The content-quality harness** (`tests/test_content.py`, run in CI with the rest):
+- every generator sampled 200 times per difficulty with fixed seeds (so a failure can be repeated);
+- every answer checked a second, independent way: put back into the equation, a numeric derivative, the limit
+  approached numerically, a probability by counting every case, an interval by testing points on both sides of each
+  end;
+- no degenerate questions: no division by zero, no huge or 20-digit numbers, no "+ -" or "−0" in a formula, no
+  question equal to its own answer, no two of the four options with the same value, exactly one right option;
+- every step and lesson key in both languages, params positive integers, the last step's formula showing the answer,
+  the whole question surviving a JSON round trip; a generator takes under 5 ms.
+
+**6. The review page per batch.** Made by a script from the code, so it shows exactly what students will see, and
+published like the topic list: every new Persian text of the batch; each lesson; and one sample question per topic
+and difficulty with its solution and its figure. The review session reads the batch's Persian first and flags what
+reads oddly, so the owner's pass is faster. The owner corrects the page in any form; corrections go into the content
+files before the push.
+
+**Batch 0's size**: about 8 new or changed modules (answers, figures, the PNG drawer, the content loader, practice
+flow, the chat's practice screens, `app_math`, `webapp`), `sections/figures.js` and `.css`, about 20 new texts in
+each language (how to write each kind, the option letters), about 80 tests. No topic changes; the five topics keep
+working as today. A review page with one demonstration question per new type.
+
+**Batch 0 as built** (2 December 2026, on `app-6-content`, not committed):
+- **Option labels**: A–D in English and ۱–۴ in Persian, as on Konkur papers, instead of «الف … د». The chat's picture
+  of four graphs can only draw Latin letters and digits (it shows 1–4 for Persian students).
+- **The admins' demonstrations** (`modules/math/demo.py`): one question per kind (multiple choice with formulas and
+  with graphs, interval, set, point, angle, ±∞ and «ندارد», a figure) and a lesson with a figure and two examples. In
+  the chat `/demo` (admins only); in the app a row of them at the bottom of the Math room (admins only). They are in no
+  list, no progress and no ▶️ Continue. This is how the owner tries each kind live before batch 1.
+- **The chat's figure pictures** use DejaVu or Arial when the server has them, else Pillow's own font at the right size
+  (plot.py's fallback is a 10-pixel bitmap font); graphs get their axis numbers in the chat too.
+- **Content files**: the first one used costs 3 ms and about 10 KB; later uses are cached (3 µs); starting the bot
+  imports none (a test checks).
+- **Sizes**: `math.js` and `.css` 23 KB of 30, `figures.js` and `.css` 4 KB; the first screen +16 bytes (`app.load`).
+- **Tests**: 514 (33 new: `tests/test_answers.py`, `tests/test_question_kinds.py`, and the harness
+  `tests/test_content.py`, which checks 7,800 generated questions in about 9 s). No SQL changed.
+- **Review page**: https://claude.ai/artifact/HfCa7hxRNzwiey5CjspHov (37 new texts, every demonstration and the demo
+  lesson), made by `scripts/review_page.py`.
+
+### Step 6b: the broadcast sender (its own small step, right after batch 0, before batch 1 is pushed)
+
+Telling the students who tapped «خبرم کن» that a topic now has practice is Phase 1 step 10's broadcast sender, so it
+is built to that step's rules and kept apart from batch 0 (which is large enough). It is written so the 💎 Premium
+waitlist and the course notices can use it later.
+- **An admin command**, `/announce` (admins only, private chat, like `/stats`): it first shows how many students would
+  get a message, per topic, and sends only after a second tap.
+- **At most once**: each row's `notified_at` is set before its message is sent, so a crash never sends twice (a
+  message lost in a crash is not resent). `darsai_topic_notify` gains `notified_at`: migration 5, with a PostgreSQL
+  test.
+- **Throttled** under Telegram's limits (about 25 messages a second overall), honouring `RetryAfter`.
+- **Blocked or never started** (`Forbidden`): the row is marked and the sender moves on.
+- **In the background**, not inside the command's update; after a restart it resumes by itself, because the unsent
+  rows are simply those without `notified_at`.
+- **Reports** progress and a final count to the admin who started it; logs only counts, nothing personal.
+- One message per student and topic, in the language they tapped «خبرم کن» in. Open decision 2.
+
+### Batch 1: 12th grade (حسابان ۲ and ریاضی ۳): 21 topics
+
+| Topic | Practice | Answer type | Figure |
+|---|---|---|---|
+| Transforming graphs | generator: the formula after a shift or stretch | value (an expression) | in the lesson |
+| Cubic and monotonic functions | generator | interval | |
+| Divisibility and division of polynomials | generator: remainders, a missing coefficient | value | |
+| Periodicity and tangent | generator: periods of a·sin(bx), tan | value (with π) | in the lesson |
+| Trigonometric equations | generator: the solutions in [0, 2π) | angle (several) | |
+| Infinite limits | generator: one-sided limits of rational functions | value (±∞) | in the lesson |
+| Limits at infinity | generator | value (±∞) | |
+| The idea of the derivative | generator: the slope of a tangent by the definition | value | in the lesson |
+| Rules of differentiation | existing (calculus) | value | |
+| Differentiability and continuity | generator: a and b that make a piecewise function differentiable; bank: is it differentiable? | value / choice | in the question |
+| Average and instantaneous rate of change | generator | value | |
+| Extrema; increasing and decreasing | generator: critical points, the maximum or minimum value | value (several) / interval | |
+| Concavity and inflection points | generator | value / interval | |
+| Sketching graphs | generator: which of four graphs is f's | choice (four small graphs) | in the options |
+| Polynomial functions | generator | value | |
+| Increasing and decreasing functions | generator | interval | in the lesson |
+| Composition of functions | generator: (f∘g)(a), f(g(x)) | value | |
+| Optimisation | generator: about 6 word-problem templates (area, cost, distance) | value | in the question |
+| Visual thinking | bank: cross-sections of solids | choice | in the question and options |
+| Conic sections | generator: a circle's centre and radius from its equation, an ellipse's axes | point / value | in the lesson |
+| Conditional probability and independent events | generator: dice, cards, urns, tables | value (a fraction) | |
+| The law of total probability | generator: two-urn and test problems | value (a fraction) | |
+
+About 20 generators (one of them with a bank beside it) and 1 bank-only topic: the banks are Visual thinking and
+Differentiability's concept questions, about 15 questions each. Every new type of batch 0 except `set` is used here. **Size**: about 21 generator modules and 21 content files (lessons), about
+60 tests on top of the harness; **the owner's review**: about 21 lessons (around 8 Persian texts each), about 30
+Persian bank questions, and about 63 sample questions on the page.
+
+### The later batches (planned the same way when each one starts)
+
+| Batch | Book | New topics | Estimate: generators / banks | Figures | Notes |
+|---|---|---|---|---|---|
+| 2 | 10th: ریاضی ۱ | 21 | 15 / 6 | about 5 | sets, intervals, angles, counting and probability |
+| 3 | 11th: حسابان ۱, ریاضی ۲ | 24 | 18 / 6 | about 6 | `conditional_probability` is done in batch 1 |
+| 4 | 9th: ریاضی نهم | 28 | 21 / 7 | about 8 | proofs as banks; volumes with solids |
+| 5 | 8th: ریاضی هشتم | 31 | 22 / 9 | about 12 | polygons, triangles, circles: many figures |
+| 6 | 7th: ریاضی هفتم | 31 | 22 / 9 | about 12 | problem-solving strategies as word problems and banks |
+| 7 | University, one release per book: عمومی ۱ (23), معادلات دیفرانسیل (28), عمومی ۲ (32), ریاضیات مهندسی (24) | 107 | about 95 / 12 | about 15 | below |
+
+**University**: answers there are expressions in more than x (y, t, s, n), complex numbers and functions of two
+variables. Most can still be checked by value: an antiderivative by its derivative at sample points, an ODE's solution
+by putting it back into the equation, a Laplace transform at sample values of s. So `Expression` learns more variable
+names and `i` first, and sympy comes in only if a topic can't be generated backwards and checked numerically; then in a
+separate process with a time limit, never parsing the student's text directly (our checked expression is converted),
+with its memory measured against Render's 512 MB before that batch is pushed (the Phase 2 plan's rules).
+
+**After the 10th to 12th batches**: step 7, the Konkur mock tests, built from the same generators and banks.
+
+### Tests and checking for every batch
+
+- The harness over every new generator and bank; each topic's lesson in both languages; the chat and the app showing a
+  question of each kind used, and its result.
+- The answer readers for the batch's kinds with the inputs students type (Persian digits, «بی‌نهایت», `U`, `<=`).
+- Headless Chrome at 390 px (light and dark, both languages) for new screens and figures; a PNG figure in the chat.
+- The size budgets (each section ≤ 30 KB; `figures.js` too).
+- The load test only if something every update runs through changes.
+
+### The owner's later decisions (2 December 2026: "Yes, all three")
+
+1. **A multiple-choice question gets one try**, then the solution; a right multiple-choice answer counts like a second
+   try (half the mastery gain), because a guess is right one time in four (the hint rule's reasoning).
+2. **«خبرم کن» students get a message** when their topic gets practice: `/announce`, admin-started with a count first,
+   built as step 6b.
+3. **The owner reviews all the Persian** on each batch's review page, after the review session's pre-review.
+
+With these the plan is final, and the owner's OK covers building batch 0 (on `app-6-content`).
+
+## Step 7: Konkur mock tests (Math first)
 
 - 10 four-choice questions in 15 minutes, from our own generators; distractors from typical mistakes (a sign error,
   swapped or one root only, an arithmetic slip), distinct and plausible. Never questions from commercial test books.

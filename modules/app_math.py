@@ -14,16 +14,20 @@ import re
 from datetime import timedelta
 from typing import Dict, List, Optional, Tuple
 
+import config
 from modules import notify
 from modules.activity import days_active, utc_today
 from modules.app_views import DAILY_GOAL, STREAK_LOOKBACK_DAYS, BadChange, language_of, streak, student_place
 from modules.courses import COURSES
 from modules.i18n import local_digits, t
-from modules.math import curriculum
+from modules.math import answers, curriculum, figures
 from modules.math import practice_flow as flow
 from modules.math.curriculum import BOOKS, CHAPTERS
+from modules.math import content
+from modules.math.demo import DEMO_LESSONS, DEMO_MODULES
+from modules.math.topics import generator
 from modules.math.grades import GRADES, STREAM_GRADES, STREAMS, split_choice
-from modules.math.shared import (DIFFICULTIES, answer_count, default_grade, get_active_question, get_mastery,
+from modules.math.shared import (DIFFICULTIES, default_grade, get_active_question, get_mastery,
                                  recommended_difficulty)
 from modules.math.topics import TOPIC_LEVEL, get_topic_module
 from modules.student import get_student
@@ -193,6 +197,10 @@ def room_payload(user_id: int, telegram_language: Optional[str], book_id: Option
         "chapters_title": t(lang, "app.chapters"),
         "chapters": chapters,
         "labels": {"soon": t(lang, "app.chapter_soon"), "here": t(lang, "app.you_are_here")},
+        # Admins: a question of each new kind, to try them before any grade's topics use them (demo.py).
+        "demos": {"title": t(lang, "demo.title"),
+                  "topics": [{"topic": topic, "label": curriculum.topic_name(lang, topic)} for topic in DEMO_MODULES]}
+        if user_id in config.ADMIN_USER_IDS else None,
     }
 
 
@@ -355,24 +363,39 @@ def search_payload(user_id: int, telegram_language: Optional[str]) -> Dict:
 # 📘 Learn
 # ------------------------------------------------------------
 
+def lesson_block(lang: str, block: List) -> Dict:
+    """An intro block: [key, params, formula] and, since step 6, an optional figure. A key may be a content file's
+    ("@<topic>.<name>", modules/math/content)."""
+    key, params, formula = block[:3]
+    return {"text": content.say(lang, key, {name: local_digits(lang, value) for name, value in params.items()}),
+            "formula": formula_text(lang, formula) if formula else "",
+            "figure": figures.shapes(block[3]) if len(block) > 3 and block[3] else None}
+
+
+def example_payload(lang: str, example: Dict) -> Dict:
+    return {
+        "title": t(lang, "learn.example"),
+        "prompt": t(lang, f"prompt.{example['prompt']}"),
+        "formula": [formula_text(lang, line) for line in example["formula"]],
+        "figure": figures.shapes(example["figure"]) if example.get("figure") else None,
+        "solution_title": t(lang, "practice.solution"),
+        "steps": steps_payload(lang, example["steps"]),
+    }
+
+
 def lesson_payload(user_id: int, telegram_language: Optional[str], topic: str) -> Dict:
-    if topic not in TOPIC_LEVEL:
+    if topic not in TOPIC_LEVEL and not (topic in DEMO_LESSONS and user_id in config.ADMIN_USER_IDS):
         raise BadChange(f"Unknown topic: {topic!r}")
     lang, place = student_context(user_id, telegram_language)
-    lesson = get_topic_module(TOPIC_LEVEL[topic], topic).lesson()
-    example = lesson["example"]
+    lesson = generator(topic).lesson()
+    # Several worked examples since step 6 ("examples"); today's lessons have one ("example").
+    examples = [example_payload(lang, example) for example in (lesson.get("examples") or [lesson["example"]])]
     return {
         "topic": topic,
         "title": t(lang, "learn.title", where=where_text(lang, place, topic)),
-        "blocks": [{"text": step_text(lang, key, params), "formula": formula_text(lang, formula) if formula else ""}
-                   for key, params, formula in lesson["intro"]],
-        "example": {
-            "title": t(lang, "learn.example"),
-            "prompt": t(lang, f"prompt.{example['prompt']}"),
-            "formula": [formula_text(lang, line) for line in example["formula"]],
-            "solution_title": t(lang, "practice.solution"),
-            "steps": steps_payload(lang, example["steps"]),
-        },
+        "blocks": [lesson_block(lang, block) for block in lesson["intro"]],
+        "example": examples[0],
+        "examples": examples,
         "practice": t(lang, "btn.practice_topic"),
         "tutor": t(lang, "btn.tutor"),
     }
@@ -390,19 +413,49 @@ def other_modes(question: Dict) -> Dict[str, Optional[str]]:
     return {"easier": easier, "harder": harder}
 
 
+def option_payload(lang: str, index: int, option: Dict) -> Dict:
+    """A multiple-choice option as the page shows it: its label and its formula, text or figure, never whether it is
+    right."""
+    shown: Dict = {"index": index, "label": answers.letter(lang, index)}
+    if "formula" in option:
+        shown["formula"] = formula_text(lang, option["formula"])
+    elif "figure" in option:
+        shown["figure"] = figures.shapes(option["figure"])
+    else:
+        key, params = option["text"]
+        shown["text"] = t(lang, key, **params)
+    return shown
+
+
+def kind_payload(lang: str, question: Dict) -> Dict:
+    """What a question of a new kind adds: its options (choice), or how to write the answer and the keypad's extra
+    keys."""
+    kind = answers.kind_of(question)
+    if kind == "choice":
+        return {"kind": kind, "pick": t(lang, "practice.pick"),
+                "options": [option_payload(lang, i, option) for i, option in enumerate(question["options"])]}
+    hint = question.get("format") or kind
+    if hint == "value":
+        return {"kind": kind}
+    return {"kind": kind, "keys": answers.KEYS.get(kind, []),
+            "format": {"text": t(lang, f"practice.format.{hint}"), "example": formula_text(lang, flow.answer_example(question))}}
+
+
 def question_payload(lang: str, place: str, question: Dict, notice: Optional[Dict] = None) -> Dict:
     """The question as the page shows it: never its answer or its steps (only the hints asked for)."""
     tries = 1 if question.get("attempts") else 2
-    two = answer_count(question["answer"]) > 1
+    two = answers.count(question) > 1
     shown = flow.hint_steps(question)
     return {
+        **kind_payload(lang, question),
+        "figure": figures.shapes(question["figure"]) if "figure" in question else None,
         "id": question["id"],
         "topic": question["topic"],
         "mode": question.get("mode", flow.AUTO),
         "where": where_text(lang, place, question["topic"]),
         "difficulty": difficulty_label(lang, question["difficulty"]),
         "difficulty_id": question["difficulty"],
-        "tries": t(lang, "app.tries_one" if tries == 1 else "app.tries_two"),
+        "tries": "" if answers.kind_of(question) == "choice" else t(lang, "app.tries_one" if tries == 1 else "app.tries_two"),
         "prompt": t(lang, f"prompt.{question['prompt']}"),
         "formula": [formula_text(lang, line) for line in question["formula"]],
         "two_answers": {"text": t(lang, "practice.two_answers"), "example": formula_text(lang, flow.TWO_ANSWERS_EXAMPLE)} if two else None,
@@ -414,6 +467,22 @@ def question_payload(lang: str, place: str, question: Dict, notice: Optional[Dic
     }
 
 
+def choice_result(lang: str, question: Dict) -> Dict:
+    """A multiple-choice result: every option with which was right and which was picked, and why the pick was wrong."""
+    right, picked = int(question["answer"]), question.get("picked")
+    why = ""
+    if picked is not None and picked != right and question["options"][picked].get("why"):
+        key, params = question["options"][picked]["why"]
+        why = t(lang, "practice.your_option", option=answers.letter(lang, picked), why=t(lang, key, **params))
+    return {
+        "right": right,
+        "picked": picked,
+        "text": t(lang, "practice.right_option", option=answers.letter(lang, right)),
+        "why": why,
+        "options": [option_payload(lang, i, option) for i, option in enumerate(question["options"])],
+    }
+
+
 def active(user_id: int, question_id: Optional[str] = None) -> Dict:
     """The student's active question (the private chat's), or QuestionOver. With an id, only that question."""
     question = flow.current_question(get_active_question(user_id, user_id))
@@ -422,8 +491,9 @@ def active(user_id: int, question_id: Optional[str] = None) -> Dict:
     return question
 
 
-def check_topic(topic: str, mode: str = flow.AUTO) -> None:
-    if topic not in TOPIC_LEVEL:
+def check_topic(user_id: int, topic: str, mode: str = flow.AUTO) -> None:
+    """A topic with practice, or for an admin a demonstration question of a new kind (demo.py)."""
+    if topic not in TOPIC_LEVEL and not (topic in DEMO_MODULES and user_id in config.ADMIN_USER_IDS):
         raise BadChange(f"Unknown topic: {topic!r}")
     if mode != flow.AUTO and mode not in flow.MODE_DIFFICULTY:
         raise BadChange(f"Unknown mode: {mode!r}")
@@ -432,7 +502,7 @@ def check_topic(topic: str, mode: str = flow.AUTO) -> None:
 def new_question(user_id: int, telegram_language: Optional[str], topic: str, mode: str = flow.AUTO) -> Dict:
     """A new question (➡️ Next question, 🔽 Easier, 🔼 Harder). It replaces the active one without counting it,
     like the chat's ⏭ Skip, and typed text in the chat answers it from now on."""
-    check_topic(topic, mode)
+    check_topic(user_id, topic, mode)
     lang, place = student_context(user_id, telegram_language)
     question = flow.make_question(user_id, topic, mode)
     flow.start(user_id, user_id, question)
@@ -442,7 +512,7 @@ def new_question(user_id: int, telegram_language: Optional[str], topic: str, mod
 def open_question(user_id: int, telegram_language: Optional[str], topic: str) -> Dict:
     """A topic's practice screen (▶️ Continue, a topic, the suggestion): the unfinished question if it is in this
     topic (from the chat or the app, with the tries and hints it has), else a new one."""
-    check_topic(topic)
+    check_topic(user_id, topic)
     try:
         question = active(user_id)
     except QuestionOver:
@@ -457,6 +527,8 @@ def answer(user_id: int, telegram_language: Optional[str], question_id: str, tex
     "done" (with the result)."""
     question = active(user_id, question_id)
     lang, place = student_context(user_id, telegram_language)
+    if answers.kind_of(question) == "choice" and answers.readable(question, text):
+        question["picked"] = int(answers.clean(text))
     verdict = flow.judge(question, text)
     if verdict == flow.UNREADABLE:
         notice = {"kind": "info", "text": t(lang, "practice.unreadable"),
@@ -494,7 +566,10 @@ def finish(user_id: int, lang: str, place: str, question: Dict, outcome: str) ->
     today = utc_today()
     activity = days_active(user_id, today - timedelta(days=STREAK_LOOKBACK_DAYS))
     done = activity.get(today, 0)
-    if outcome == flow.SECOND_TRY and not question.get("attempts") and question.get("hints"):
+    choice = answers.kind_of(question) == "choice"
+    if choice and outcome != flow.MISSED:
+        headline = t(lang, "practice.correct")  # it counts like a second try, but it was right the first time
+    elif outcome == flow.SECOND_TRY and not question.get("attempts") and question.get("hints"):
         headline = t(lang, "app.correct_hint")
     else:
         headline = t(lang, {"first_try": "practice.correct", "second_try": "practice.correct_second",
@@ -511,7 +586,8 @@ def finish(user_id: int, lang: str, place: str, question: Dict, outcome: str) ->
         "headline": headline,
         "question": {key: value for key, value in question_payload(lang, place, question).items()
                      if key in ("topic", "mode", "where", "difficulty", "difficulty_id", "prompt", "formula", "easier",
-                                "harder")},
+                                "harder", "figure", "kind")},
+        "choice": choice_result(lang, question) if choice else None,
         "solution_title": t(lang, "practice.solution"),
         "steps": steps_payload(lang, question["steps"]),
         "mastery": {

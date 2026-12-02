@@ -379,6 +379,7 @@ _INVISIBLE_MAP = {ord(ch): None for ch in INVISIBLE_MARKS}
 _CHAR_MAP = {
     **_DIGIT_MAP, **_INVISIBLE_MAP,
     ord("×"): "*", ord("·"): "*", ord("÷"): "/", ord("−"): "-", ord("–"): "-", ord("٫"): ".",
+    ord("π"): " pi ",  # 2π, π/6, πx (Mini App step 6: angles and periods)
 }
 
 

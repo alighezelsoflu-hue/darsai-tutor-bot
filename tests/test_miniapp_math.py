@@ -110,7 +110,7 @@ class RoomTests(AppTestCase):
     def test_a_lesson(self):
         lesson = self.get("/api/me/math/lesson/quadratics").json()
         self.assertEqual(lesson["title"], "📘 Math · Grades 10–11 › Quadratic equations")
-        self.assertEqual(lesson["blocks"][0], {"text": t("en", "lesson.quadratics.idea"), "formula": "ax² + bx + c = 0"})
+        self.assertEqual(lesson["blocks"][0], {"text": t("en", "lesson.quadratics.idea"), "formula": "ax² + bx + c = 0", "figure": None})
         self.assertEqual(lesson["example"]["formula"], ["x² − 5x + 6 = 0"])
         self.assertEqual(lesson["example"]["steps"][-1], {"text": t("en", "step.zero_factors"), "formula": "x = 2, x = 3"})
         self.assertEqual(self.get("/api/me/math/lesson/astrology").status_code, 404)

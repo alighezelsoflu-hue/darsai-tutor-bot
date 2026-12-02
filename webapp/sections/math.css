@@ -56,3 +56,24 @@ div.answer::after {
 .keypad button.op { color: var(--accent); background: var(--soft); box-shadow: none; }
 html.dark .keypad button.op { color: var(--soft-text); }
 .keypad button.two { grid-column: span 2; }
+
+/* Mini App step 6: multiple choice, "how to write it", figures */
+.format { display: flex; flex-direction: column; gap: 4px; margin: 0 0 10px; }
+.format .formula { margin: 0; }
+.figure { margin: 10px 0 0; }
+.options-list p { margin: 4px 0 10px; }
+button.option-card, .option-card { display: flex; align-items: center; gap: 12px; width: 100%; text-align: start; font-weight: 400; }
+.option-card .formula { margin: 0; }
+.option-label {
+  width: 34px; height: 34px; border-radius: 10px; background: var(--soft); color: var(--soft-text); font-weight: 800;
+  display: flex; align-items: center; justify-content: center; flex: none;
+}
+.options-list.graphs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.options-list.graphs p { grid-column: 1 / -1; }
+.options-list.graphs .option-card { flex-direction: column; align-items: stretch; margin: 0; padding: 8px; gap: 4px; }
+.option-card.done { border: 2px solid transparent; border-radius: 16px; padding: 8px; margin: 6px 0 0; }
+.option-card.right { border-color: var(--right); }
+.option-card.wrong { border-color: var(--danger); }
+.option-card.right .option-label { background: var(--right); color: #FFFFFF; }
+.option-card.wrong .option-label { background: var(--danger); color: #FFFFFF; }
+.keypad.extra { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: 0; }

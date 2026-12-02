@@ -30,6 +30,28 @@
     return box;
   }
 
+  // A figure (sections/figures.js, loaded the first time one shows): drawn when the drawer is there.
+  var figures = [];
+  function figure(spec) {
+    var box = element("div", "figure");
+    figures.push([box, spec]);
+    drawFigures();
+    return box;
+  }
+
+  function drawFigures() {
+    if (!app.drawFigure) return app.load("figures", function (ok) { if (ok) drawFigures(); });
+    while (figures.length) {
+      var item = figures.shift();
+      item[0].appendChild(app.drawFigure(item[1]));
+    }
+  }
+
+  // A multiple-choice option: its label, then its formula, text or graph.
+  function optionContent(option) {
+    return option.formula ? formula(option.formula) : option.figure ? figure(option.figure) : element("span", "", option.text);
+  }
+
   function steps(list) {
     var box = element("ol", "steps");
     list.forEach(function (step, index) {
@@ -95,11 +117,14 @@
     app.hideTabs();
     add(main, element("h1", "", plain(lesson.title)));
     lesson.blocks.forEach(function (block) {
-      add(main, text(block.text), block.formula ? formula(block.formula) : null);
+      add(main, text(block.text), block.formula ? formula(block.formula) : null, block.figure ? figure(block.figure) : null);
     });
-    var example = lesson.example, box = add(element("section", "card"), element("div", "strong", plain(example.title)), text(example.prompt));
-    example.formula.forEach(function (line) { add(box, formula(line, "big")); });
-    add(main, add(box, element("div", "strong", plain(example.solution_title)), steps(example.steps)));
+    (lesson.examples || [lesson.example]).forEach(function (example) {
+      var box = add(element("section", "card"), element("div", "strong", plain(example.title)), text(example.prompt));
+      example.formula.forEach(function (line) { add(box, formula(line, "big")); });
+      if (example.figure) add(box, figure(example.figure));
+      add(main, add(box, element("div", "strong", plain(example.solution_title)), steps(example.steps)));
+    });
     add(main, add(button("", "wide secondary ico", function () { go("tutor/" + topic); }), app.icon("tutor"), element("span", "", plain(lesson.tutor))),
         app.primary(plain(lesson.practice), function () { go("practice/" + topic); }));
   }
@@ -127,7 +152,19 @@
   function questionCard(question) {
     var card = add(element("section", "card"), text(question.prompt, "strong"));
     question.formula.forEach(function (line) { add(card, formula(line, "big")); });
+    if (question.figure) add(card, figure(question.figure));
     return card;
+  }
+
+  // A multiple-choice question: four options; a tap answers (one try).
+  function options(question) {
+    var box = add(element("div", "options-list" + (question.options[0].figure ? " graphs" : "")), element("p", "strong", plain(question.pick)));
+    question.options.forEach(function (option) {
+      add(box, add(button("", "card option-card", function () {
+        send("/api/me/math/practice/answer", { id: question.id, answer: String(option.index) });
+      }), element("span", "option-label", option.label), add(element("span", "grow"), optionContent(option))));
+    });
+    return box;
   }
 
   function otherDifficulty(question) {
@@ -156,10 +193,13 @@
     add(main, row);
     var notice = question.notice;
     if (notice) add(main, add(element("div", "notice " + notice.kind), element("div", "", plain(notice.text)), notice.formula ? formula(notice.formula) : null));
-    add(main, app.mathInput(answer, { label: t("app.answer"), enter: function () { check(question); } }));
-    add(main, add(element("div", "solution-row"), add(button("", "link solution", function () {
+    var solution = add(element("div", "solution-row"), add(button("", "link solution", function () {
       send("/api/me/math/practice/solution", { id: question.id });
-    }), app.icon("hint"), element("span", "", plain(labels().show_solution)))), app.primary(t("app.check"), function () { check(question); }));
+    }), app.icon("hint"), element("span", "", plain(labels().show_solution))));
+    if (question.kind === "choice") return add(main, options(question), solution);
+    if (question.format) add(main, add(element("div", "format"), element("span", "hint", question.format.text), formula(question.format.example)));
+    add(main, app.mathInput(answer, { label: t("app.answer"), keys: question.keys, enter: function () { check(question); } }));
+    add(main, solution, app.primary(t("app.check"), function () { check(question); }));
   }
 
   function check(question) {
@@ -202,10 +242,22 @@
                   add(element("div", "card mini"), app.icon("fire"),
                       add(element("div", ""), element("div", "hint", t(days === 1 ? "app.day_in_row" : "app.days_in_row")),
                           element("div", "strong", t(days === 1 ? "app.streak_short_one" : "app.streak_short", { days: app.digits(days) }))))));
+    if (result.choice) add(main, choiceResult(result.choice));
     add(main, add(element("section", "card"), element("h2", "", plain(result.solution_title)), steps(result.steps)));
     var row = otherDifficulty(question);
     add(row, button(plain(labels().topics), "secondary", function () { go("topic/" + question.topic); }));
     add(main, row, app.primary(plain(labels().next), function () { newQuestion(question.topic, question.mode); }));
+  }
+
+  // A multiple-choice result: the right option marked, the picked one if it was wrong, and why.
+  function choiceResult(choice) {
+    var box = add(element("section", "card"), element("div", "strong", plain(choice.text)), choice.why ? element("p", "hint", plain(choice.why)) : null);
+    choice.options.forEach(function (option) {
+      var mark = option.index === choice.right ? " right" : option.index === choice.picked ? " wrong" : "";
+      add(box, add(element("div", "option-card done" + mark), element("span", "option-label", option.label),
+                   add(element("span", "grow"), optionContent(option))));
+    });
+    return box;
   }
 
   // ---- a math field: the keypad, or the phone's keyboard (⌨️). Practice's answer, and Solve's equation
@@ -228,7 +280,7 @@
   function keyText(key) {
     if (/[0-9]/.test(key)) return app.lang() === "fa" ? PERSIAN.charAt(Number(key)) : key;
     if (key === ",") return app.lang() === "fa" ? "، " : ", ";
-    if (key === "=") return " = ";
+    if (key === "=" || key === "∪" || /[≤≥<>]/.test(key)) return " " + key + " ";
     return key;  // "." in both languages: the Persian decimal mark ٫ looks like the "/" key beside it
   }
 
@@ -240,7 +292,7 @@
       var display = element("div", "answer", pretty(state.value));
       display.dir = "ltr";
       display.setAttribute("role", "status");
-      return add(box, display, keypad(state, display, options.equals));
+      return add(box, display, keypad(state, display, options.equals, options.keys));
     }
     var input = element("input", "answer");
     input.type = "text";
@@ -267,10 +319,17 @@
     }));
   }
 
-  function keypad(state, display, equals) {
-    var pad = element("div", "keypad");
+  // The kind's extra keys (intervals, sets, angles: the server names them) in a row of their own above the usual ones,
+  // so the digits stay where they always are.
+  function keypad(state, display, equals, extra) {
+    if (extra && extra.length) return add(element("div", ""), keys(state, display, false, extra, "keypad extra"), keys(state, display, equals, KEYS, "keypad"));
+    return keys(state, display, equals, KEYS, "keypad");
+  }
+
+  function keys(state, display, equals, list, className) {
+    var pad = element("div", className);
     pad.dir = "ltr";
-    KEYS.forEach(function (key) {
+    list.forEach(function (key) {
       if (equals && key === ",") key = "=";
       var label = key === "kb" ? "⌨️" : key === "del" ? "⌫" : keyText(key).replace(/\s/g, "");
       var node = button(label, "key" + (/[0-9.]/.test(key) ? "" : " op") + (key === "kb" || key === "del" ? " two" : ""), function () {

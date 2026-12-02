@@ -129,6 +129,7 @@ def register_ui_handlers(app: Application) -> None:
     app.add_handler(CommandHandler("privacy", privacy.privacy_command))
     app.add_handler(CommandHandler("deletemydata", privacy.delete_command))
     app.add_handler(CommandHandler("app", miniapp.app_command))
+    app.add_handler(CommandHandler("demo", practice.demo_command))  # admins: the new question kinds (step 6)
     app.add_handler(CallbackQueryHandler(callback_router, pattern=rf"^{CALLBACK_PREFIX}:"))
     app.add_handler(CallbackQueryHandler(old_button, pattern=OLD_BUTTON_PATTERN))
     app.add_handler(ChatMemberHandler(groups.bot_added, ChatMemberHandler.MY_CHAT_MEMBER))

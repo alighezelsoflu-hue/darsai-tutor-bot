@@ -89,6 +89,13 @@
                         block("hint", chapter.detail + (chapter.here ? " · " + room.labels.here : ""))),
                     chapter.percent === null ? element("span", "badge soon", room.labels.soon) : ring(chapter.percent, 38, 5, chapter.percent_text)));
     });
+    if (room.demos) {  // admins: a question of each new kind (step 6)
+      var demos = add(element("section", "card demos"), element("p", "hint", room.demos.title));
+      room.demos.topics.forEach(function (demo) {
+        add(demos, button(demo.label, "secondary", function () { go("practice/" + demo.topic); }));
+      });
+      add(main, demos);
+    }
   }
 
   // The search field: in the room it opens search; on the search screen it searches as the student types.

@@ -15,25 +15,25 @@ chat_id = user_id), so the chat and the app share it.
 The functions that read or write storage are blocking: call them with asyncio.to_thread.
 """
 
+import random
 import secrets
 import time
 from typing import Dict, List, Optional, Tuple
 
 from modules.input_mode import clear_input_mode
 
+from . import answers
+from .demo import LEVEL as DEMO_LEVEL
 from .shared import (
     add_active_question_hint,
-    answer_count,
-    answers_match,
     change_active_question,
     clear_active_question,
     get_mastery,
-    readable_answer,
     recommended_difficulty,
     record_answer,
     save_active_question,
 )
-from .topics import TOPIC_LEVEL, get_topic_module
+from .topics import TOPIC_LEVEL, generator
 
 AUTO = "a"
 MODE_DIFFICULTY = {"e": "easy", "m": "medium", "h": "hard"}
@@ -58,13 +58,19 @@ FINAL = (FIRST_TRY, SECOND_TRY, MISSED)
 # ------------------------------------------------------------
 
 def make_question(user_id: int, topic: str, mode: str = AUTO) -> Dict:
-    """A new question in the topic. Mode "a" picks the difficulty from the student's mastery; e, m, h pin it."""
-    level = TOPIC_LEVEL[topic]
+    """A new question in the topic. Mode "a" picks the difficulty from the student's mastery; e, m, h pin it.
+    A multiple-choice question's options are shuffled once, here, and stored in that order, so the chat, the app and
+    a reload show the same letters."""
+    level = TOPIC_LEVEL.get(topic, DEMO_LEVEL)
     difficulty = MODE_DIFFICULTY.get(mode)
     if difficulty is None:
         mode = AUTO
         difficulty = recommended_difficulty(get_mastery(user_id).get((level, topic), {}).get("mastery", 0.0))
-    question = get_topic_module(level, topic).practice(difficulty)
+    question = generator(topic).practice(difficulty)
+    if answers.kind_of(question) == "choice":
+        right = question["options"][int(question["answer"])]
+        random.shuffle(question["options"])
+        question["answer"] = str(question["options"].index(right))
     question.update(id=secrets.token_hex(4), mode=mode, attempts=0, hints=0, asked_at=time.time())
     return question
 
@@ -91,19 +97,28 @@ def current_question(question: Optional[Dict]) -> Optional[Dict]:
 
 def judge(question: Dict, text: str) -> str:
     """What the answer is: UNREADABLE (uses no try), RETRY (wrong, one more try), or how the question ends:
-    FIRST_TRY, SECOND_TRY (also any right answer after a 💡 Hint) or MISSED (wrong for the second time)."""
-    if not readable_answer(text):
+    FIRST_TRY, SECOND_TRY (also any right answer after a 💡 Hint) or MISSED (wrong for the second time).
+
+    Each kind is read and checked by its own checker (answers.py). A multiple-choice question has one try, and a right
+    choice counts like a second try (half the mastery gain: a guess is right one time in four)."""
+    if not answers.readable(question, text):
         return UNREADABLE
-    if answers_match(question["answer"], text):
-        return SECOND_TRY if question.get("attempts") or question.get("hints") else FIRST_TRY
-    if question.get("attempts"):
+    choice = answers.kind_of(question) == "choice"
+    if answers.correct(question, text):
+        return SECOND_TRY if choice or question.get("attempts") or question.get("hints") else FIRST_TRY
+    if choice or question.get("attempts"):
         return MISSED
     return RETRY
 
 
 def answer_example(question: Dict) -> str:
-    """How an answer to this question could look (shown when the student's text couldn't be read)."""
-    if answer_count(question["answer"]) > 1:
+    """How an answer to this question could look (shown with the question for the new kinds, and when the student's
+    text couldn't be read)."""
+    if question.get("example"):
+        return question["example"]
+    if answers.kind_of(question) != "value":
+        return answers.example(question) or ""
+    if answers.count(question) > 1:
         return TWO_ANSWERS_EXAMPLE
     return "6x + 5" if question["prompt"] == "derivative" else "5"
 
