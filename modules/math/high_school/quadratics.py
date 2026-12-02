@@ -11,6 +11,8 @@ def lesson() -> dict:
     return {
         "level": "high_school",
         "topic": "quadratics",
+        # What the lesson covers (the app's topic page): three short lines and the key formula.
+        "covers": {"key": "lesson.quadratics.covers", "formula": "ax^2 + bx + c = 0"},
         "intro": [
             ["lesson.quadratics.idea", {}, "ax^2 + bx + c = 0"],
             ["lesson.quadratics.factor", {}, ""],

@@ -20,8 +20,11 @@ from modules import notify, premium
 from modules.activity import days_active, utc_today
 from modules.courses import COURSES, COMING_SOON
 from modules.i18n import LANGUAGE_NAMES, UI_LANGUAGES, detect_language, is_rtl, level_label, local_digits, t
-from modules.math.shared import get_active_question, get_mastery, get_user_level, normalize_level, set_user_level
-from modules.math.topics import LEVEL_ORDER, TOPIC_LEVEL, topics_for_level
+from modules.math import curriculum
+from modules.math.grades import CHOICES, choice_of
+from modules.math.shared import (get_active_question, get_mastery, get_user_level, normalize_level, place_level, place_of,
+                                 set_user_grade, set_user_level)
+from modules.math.topics import LEVEL_ORDER, topics_for_level
 from modules.student import finish_setup, get_student, set_language
 from modules.ui.courses import continue_plan
 from modules.ui.practice import current_question, topic_label, where_text
@@ -55,7 +58,12 @@ def language_of(user_id: int, telegram_language: Optional[str], student: Optiona
 
 
 def level_of(user_id: int, student: Dict) -> str:
-    return normalize_level(student["level"]) if student["level"] else get_user_level(user_id, user_id)
+    return normalize_level(student["level"]) if student["level"] else get_user_level(user_id, user_id, student)
+
+
+def student_place(user_id: int, student: Dict) -> str:
+    """The student's grade choice, or before they gave it, their level (what lists and first lines follow)."""
+    return place_of(student, level_of(user_id, student))
 
 
 # ------------------------------------------------------------
@@ -63,12 +71,13 @@ def level_of(user_id: int, student: Dict) -> str:
 # ------------------------------------------------------------
 
 def progress_payload(user_id: int, telegram_language: Optional[str], lang: Optional[str] = None,
-                     level: Optional[str] = None, mastery: Optional[Dict] = None) -> Dict:
-    """Everything the Progress tab shows."""
-    if lang is None or level is None:
+                     place: Optional[str] = None, mastery: Optional[Dict] = None) -> Dict:
+    """Everything the Progress tab shows: sections by level group, the suggestion from the student's grade."""
+    if lang is None or place is None:
         student = get_student(user_id)
         lang = lang or language_of(user_id, telegram_language, student)
-        level = level or level_of(user_id, student)
+        place = place or student_place(user_id, student)
+    level = place_level(place)
     mastery = get_mastery(user_id) if mastery is None else mastery
     sections: List[Dict] = []
     for section_level in LEVEL_ORDER:
@@ -88,7 +97,7 @@ def progress_payload(user_id: int, telegram_language: Optional[str], lang: Optio
         if topics:
             sections.append({"level": "🎓 " + level_label(lang, section_level), "topics": topics})
     practised = any(entry["correct"] + entry["wrong"] for entry in mastery.values())
-    suggested = min(topics_for_level(level), key=lambda topic: mastery.get((level, topic), {}).get("mastery", 0.0))
+    suggested = curriculum.weakest(place, mastery)
     return {
         "lang": lang,
         "dir": "rtl" if is_rtl(lang) else "ltr",
@@ -126,11 +135,11 @@ def week(lang: str, days: Iterable[date], today: date) -> List[Dict]:
     ]
 
 
-def today_payload(lang: str, level: str, mastery: Dict, question: Optional[Dict], activity: Dict[date, int],
+def today_payload(lang: str, place: str, mastery: Dict, question: Optional[Dict], activity: Dict[date, int],
                   today: date) -> Dict:
     days = streak(activity, today)
     done = activity.get(today, 0)
-    continuing, _, topic = continue_plan(question, mastery, level)
+    continuing, _, topic = continue_plan(question, mastery, place)
     return {
         "streak": t(lang, "app.streak", days=local_digits(lang, days)),
         "streak_days": days,
@@ -144,7 +153,7 @@ def today_payload(lang: str, level: str, mastery: Dict, question: Optional[Dict]
         },
         "continue": {
             "label": t(lang, "btn.continue_named" if continuing else "btn.start_named", topic=topic_label(lang, topic)),
-            "where": where_text(lang, TOPIC_LEVEL.get(topic, level)),
+            "where": where_text(lang, place),
             "topic": topic,  # the app's practice screen for it: the unfinished question, else a new one
             "name": topic_label(lang, topic),
             "continuing": continuing,
@@ -188,10 +197,17 @@ def premium_payload(lang: str, picks: List[str]) -> Dict:
     }
 
 
-def profile_payload(lang: str, level: str, picks: List[str]) -> Dict:
+def grade_choices(lang: str) -> List[Dict]:
+    """The nine grade choices (👤 Profile, the welcome and the one-time question)."""
+    return [{"id": choice, "label": curriculum.choice_name(lang, choice)} for choice in CHOICES]
+
+
+def profile_payload(lang: str, place: str, picks: List[str]) -> Dict:
     return {
-        "level": level,
-        "levels": [{"id": option, "label": level_label(lang, option)} for option in LEVEL_ORDER],
+        # The grade choice ("g11-math"…), or a level before the student gave their grade (then nothing is selected).
+        "level": place,
+        "level_label": curriculum.place_label(lang, place),
+        "levels": grade_choices(lang),
         "language": lang,
         "languages": [{"id": code, "label": LANGUAGE_NAMES[code]} for code in UI_LANGUAGES],
         "premium": premium_payload(lang, picks),
@@ -220,7 +236,7 @@ def me_payload(user_id: int, telegram_language: Optional[str]) -> Dict:
     """All five tabs."""
     student = get_student(user_id)
     lang = language_of(user_id, telegram_language, student)
-    level = level_of(user_id, student)
+    place = student_place(user_id, student)
     mastery = get_mastery(user_id)
     question = current_question(get_active_question(user_id, user_id))
     today = utc_today()
@@ -231,11 +247,13 @@ def me_payload(user_id: int, telegram_language: Optional[str]) -> Dict:
         "bot": BOT_NAME,
         # False: the student hasn't answered the setup questions (in the chat or the app): the app's welcome first.
         "setup_done": bool(student["setup_done"]),
+        # True: set up before grades existed, so the app asks their exact grade once (sections/welcome.js, #grade).
+        "grade_needed": bool(student["setup_done"]) and choice_of(student.get("grade"), student.get("stream")) is None,
         "labels": labels(lang),
-        "today": today_payload(lang, level, mastery, question, activity, today),
+        "today": today_payload(lang, place, mastery, question, activity, today),
         "courses": courses_payload(lang, notify.wanted(user_id)),
-        "progress": progress_payload(user_id, telegram_language, lang, level, mastery),
-        "profile": profile_payload(lang, level, picks),
+        "progress": progress_payload(user_id, telegram_language, lang, place, mastery),
+        "profile": profile_payload(lang, place, picks),
     }
 
 
@@ -244,9 +262,12 @@ def me_payload(user_id: int, telegram_language: Optional[str]) -> Dict:
 # ------------------------------------------------------------
 
 def change_setting(user_id: int, name: str, value: str) -> None:
-    """👤 Profile: language or grade, the same as ⚙️ Settings in the chat."""
+    """👤 Profile, the welcome and the one-time question: the language or the grade, the same as ⚙️ Settings in the
+    chat. "level" stays accepted for a page still open from before grades (a level, or a grade choice)."""
     if name == "language" and value in UI_LANGUAGES:
         set_language(user_id, value)
+    elif name in ("grade", "level") and value in CHOICES:
+        set_user_grade(user_id, value)
     elif name == "level" and value in LEVEL_ORDER:
         set_user_level(user_id, user_id, value)
     else:

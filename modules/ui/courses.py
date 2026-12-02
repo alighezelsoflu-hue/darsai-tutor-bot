@@ -17,11 +17,13 @@ from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 
 from modules.courses import COURSES, EXAMS, GRID
 from modules.input_mode import clear_input_mode
-from modules.math.shared import get_mastery, get_user_level, recommended_difficulty
-from modules.math.topics import TOPIC_LEVEL, topics_for_level
+from modules.math import curriculum
+from modules.math.shared import get_mastery, get_user_place, recommended_difficulty
+from modules.student import get_student
+from modules.math.topics import TOPIC_LEVEL
 from modules.notify import add_notice, wants_notice
 
-from . import learn, practice, tools
+from . import grade, learn, practice, tools
 from .core import Screen
 from .practice import back_button, mastery_bar, owner_line, percent, topic_name, weakest_topic, where
 
@@ -60,16 +62,20 @@ def course_grid(screen: Screen, *route: str) -> List[List[InlineKeyboardButton]]
 # ------------------------------------------------------------
 
 async def hub_view(screen: Screen, course_id: str) -> Tuple[str, InlineKeyboardMarkup]:
+    """A live course's hub. 📐 Math asks a set-up student without a grade for it first (ui/grade.py)."""
     course = COURSES[course_id]
     s = screen
-    level = await asyncio.to_thread(get_user_level, s.chat_id, s.user_id)
+    student = await asyncio.to_thread(get_student, s.user_id)
+    if course_id == "math" and grade.needed(s, student):
+        return grade.question_view(s, grade.MATH_HUB)
+    place = await asyncio.to_thread(get_user_place, s.chat_id, s.user_id, student)
     mastery = await asyncio.to_thread(get_mastery, s.user_id)
-    values = [mastery.get((level, topic), {}).get("mastery", 0.0) for topic in topics_for_level(level)]
+    values = [curriculum.topic_mastery(mastery, topic).get("mastery", 0.0) for topic in curriculum.place_topics(place)]
     overall = sum(values) / len(values) if values else 0.0
-    suggested = weakest_topic(level, mastery)
-    difficulty = recommended_difficulty(mastery.get((level, suggested), {}).get("mastery", 0.0))
+    suggested = weakest_topic(place, mastery)
+    difficulty = recommended_difficulty(curriculum.topic_mastery(mastery, suggested).get("mastery", 0.0))
     text = "\n".join([
-        owner_line(s) + f"{course.emoji} {where(s, level, course=course_id)}",
+        owner_line(s) + f"{course.emoji} {where(s, place, course=course_id)}",
         s.t("hub.mastery", bar=mastery_bar(overall), percent=percent(s, overall)),
         s.t("hub.suggested", topic=topic_name(s, suggested), difficulty=s.t(f"difficulty.{difficulty}")),
     ])
@@ -158,7 +164,8 @@ async def continue_target(screen: Screen) -> Tuple[bool, Optional[Dict], str]:
 
     1. the student's unfinished practice question in this chat (less than a day old): reopen it,
     2. else the topic they practised last: a new question in it,
-    3. else (nothing practised yet, continuing=False) the weakest topic of their level, to ▶️ Start.
+    3. else (nothing practised yet, continuing=False) the weakest practice topic of their grade (or level), to
+       ▶️ Start.
     """
     question = await practice.active_question(screen.chat_id, screen.user_id)
     if resumable(question):
@@ -167,18 +174,18 @@ async def continue_target(screen: Screen) -> Tuple[bool, Optional[Dict], str]:
     topic = last_practised(mastery)
     if topic:
         return True, None, topic
-    level = await asyncio.to_thread(get_user_level, screen.chat_id, screen.user_id)
-    return False, None, weakest_topic(level, mastery)
+    place = await asyncio.to_thread(get_user_place, screen.chat_id, screen.user_id)
+    return False, None, weakest_topic(place, mastery)
 
 
-def continue_plan(question: Optional[Dict], mastery: Dict, level: str) -> Tuple[bool, Optional[Dict], str]:
+def continue_plan(question: Optional[Dict], mastery: Dict, place: str) -> Tuple[bool, Optional[Dict], str]:
     """continue_target's rules with everything already loaded (the Mini App's ▶️ Continue card)."""
     if resumable(question):
         return True, question, question["topic"]
     topic = last_practised(mastery)
     if topic:
         return True, None, topic
-    return False, None, weakest_topic(level, mastery)
+    return False, None, weakest_topic(place, mastery)
 
 
 def resumable(question: Optional[Dict]) -> bool:

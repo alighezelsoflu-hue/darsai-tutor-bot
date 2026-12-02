@@ -22,7 +22,8 @@ from .shared import (
     set_user_level,
     solve_equation,
 )
-from .topics import DEFAULT_TOPIC, MATH_MEMORY_TOPICS, TOPIC_MODULES, canonical_topic
+from . import curriculum
+from .topics import DEFAULT_TOPIC, TOPIC_MODULES, canonical_topic
 
 
 def math_help_text() -> str:
@@ -242,7 +243,7 @@ async def math_newchat_command(update: Update, context: ContextTypes.DEFAULT_TYP
     if not update.message or not update.effective_chat or not update.effective_user:
         return
     deleted = await asyncio.to_thread(
-        clear_history, update.effective_chat.id, update.effective_user.id, MATH_MEMORY_TOPICS
+        clear_history, update.effective_chat.id, update.effective_user.id, curriculum.MEMORY_TOPICS
     )
     await update.message.reply_text(f"Cleared {deleted} math tutor memory messages." if deleted else "No math tutor memory to clear.")
 

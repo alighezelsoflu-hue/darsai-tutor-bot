@@ -18,7 +18,7 @@ from modules import activity, app_views, miniapp, notify, premium, ratelimit, st
 from modules.activity import utc_today
 from modules.i18n import t
 from modules.math import shared
-from modules.math.topics import LEVEL_ORDER
+from modules.math.grades import CHOICES
 from modules.ui import miniapp as miniapp_ui
 from modules.ui.privacy import policy_body
 from tests.test_miniapp import ADMIN, TESTER, init_data, run_async
@@ -144,7 +144,7 @@ class TodayTests(AppTestCase):
         self.assertIn("Math", start["where"])
         shared.record_answer(STUDENT, "high_school", "quadratics", "easy", "first_try")
         today = self.me()["today"]
-        self.assertEqual(today["continue"]["label"], "▶️ Continue: " + t("en", "topic.quadratics"))
+        self.assertEqual(today["continue"]["label"], "▶️ Continue: Quadratic equations")
         self.assertEqual(today["goal"], {"done": 1, "target": 5, "text": "✍️ Today's goal: 1 of 5 practice answers"})
         for _ in range(4):
             shared.record_answer(STUDENT, "high_school", "quadratics", "easy", "first_try")
@@ -180,8 +180,10 @@ class TabTests(AppTestCase):
         self.assertEqual(courses["konkur"]["soon"], t("en", "soon.konkur"))
         profile = data["profile"]
         self.assertEqual(profile["language"], "en")
-        self.assertEqual([level["id"] for level in profile["levels"]], list(LEVEL_ORDER))
-        self.assertEqual(profile["levels"][1]["label"], t("en", "level.high_school"))
+        # The nine grade choices (Mini App step 5); before the student gives one, their level and nothing selected.
+        self.assertEqual([level["id"] for level in profile["levels"]], list(CHOICES))
+        self.assertEqual(profile["levels"][4]["label"], "Grade 11 · Math-Physics")
+        self.assertEqual((profile["level"], profile["level_label"]), ("high_school", "Grades 10–11"))
         self.assertEqual([c["id"] for c in profile["premium"]["choices"] if c["picked"]], ["photo"])
         self.assertTrue(profile["premium"]["thanks"])
         self.assertEqual(profile["privacy"], policy_body("en"))

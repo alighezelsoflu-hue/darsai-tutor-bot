@@ -45,6 +45,7 @@ _MEMORY_STORES: Tuple[Tuple[str, Dict, Callable], ...] = (
     ("activity._FIRST_SEEN", activity._FIRST_SEEN, lambda key: key),             # user_id
     ("premium._FALLBACK", premium._FALLBACK, lambda key: key[0]),                # (user_id, choice)
     ("notify._FALLBACK", notify._FALLBACK, lambda key: key[0]),                  # (user_id, course)
+    ("notify._TOPIC_FALLBACK", notify._TOPIC_FALLBACK, lambda key: key[0]),      # (user_id, course, topic)
     ("shared.MASTERY_FALLBACK", shared.MASTERY_FALLBACK, lambda key: key[0]),    # (user_id, level, topic)
     ("shared.ACTIVE_QUESTION_FALLBACK", shared.ACTIVE_QUESTION_FALLBACK, lambda key: key[1]),  # (chat_id, user_id)
     ("miniapp._FALLBACK", miniapp._FALLBACK, lambda key: key[0]),                # (user_id, n)

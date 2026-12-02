@@ -28,9 +28,9 @@ the mockups is a draft.
 | 2 | The app frame (five tabs), 🏠 Today, 👤 Profile | Live for testers (2026-12-01) |
 | 3 | The 📐 Math room, 📘 Learn and ✍️ Practice in the app | Live for testers (PR #13, 2026-12-01) |
 | 4 | 🧑‍🏫 Ask the tutor, 🧮 Solve, 📈 Plot and the toolbox in the app; no hand-offs remain | Live for testers (PR #14; iPhone back fix PR #15) |
-| A | The night-sky look (option 2 of the visual style) | Built 2026-12-01 on `app-style`; the owner's test next |
-| B | The welcome in the app (language, grade, first course) and a faster start | Built 2026-12-01 on `app-welcome`; the owner's test next |
-| 5 | 📚 Courses with chapters per grade | Planned |
+| A | The night-sky look (option 2 of the visual style) | Live for testers (PR #16) |
+| B | The welcome in the app (language, grade, first course) and a faster start | Live for testers (PR #17) |
+| 5 | Topics by grade: single grades and streams, chapters in the book's order, every topic through the tutor, search | Approved 2026-12-02; building on `app-5-topics`; nothing live before the owner corrects the topic lists |
 | 6 | 🎯 Konkur mock tests (Math first) | Planned |
 
 ## Rules for every step
@@ -597,14 +597,346 @@ the app saves the notice straight away, because the student lands on 🏠 Today 
    `btn.open_darsai`, `btn.setup_chat`), for the owner to change before anyone sees them.
 4. **Who gets the app welcome on /start**: every new student the app is open to (`miniapp.allowed`).
 
-## Step 5: courses and chapters
+## Step 5: topics by grade (approved, being built)
 
-- The Courses tab is the course grid; the Math room shows chapters by grade from a new curriculum map (e.g.
-  `modules/math/curriculum.py`: level → textbook → chapters → topics). Chapters without topics yet show 🔜.
-  Lessons use `lesson()`.
-- The owner is the curriculum expert: draft the chapter lists per grade first (for example Grade 10 «ریاضی ۱»:
-  مجموعه، الگو و دنباله / مثلثات / توان‌های گویا و عبارت‌های جبری / معادله‌ها و نامعادله‌ها / تابع / شمارش، بدون
-  شمردن / آمار و احتمال) and have the owner correct them before building.
+The owner approved the design on 2 December 2026: the canvas's "Topics by grade" page, screens T1 to T4, with the
+green "Chosen" note. The same day the owner said "Yes, all of them" to this plan's ten open decisions (all as
+recommended, listed at the end) and added three university books. Branch `app-5-topics` from `develop` (43b7998).
+What the owner decided:
+
+1. Single grades instead of the four level groups: 7th, 8th, 9th, 10th, 11th, 12th and university, plus the
+   stream (ریاضی و فیزیک or تجربی) for 11th and 12th, because their books differ. Existing students are asked their
+   exact grade once.
+2. The whole syllabus shows now. A topic without practice questions yet opens the AI tutor about that topic and
+   offers «خبرم کن» for its practice.
+3. Practice questions are added later, grade 12 first, then 10th and 11th. **Step 5 is the structure only**; new
+   practice content comes in its own steps after it.
+4. The chapter lists on the canvas are a draft from memory. The draft of every chapter's topics is in
+   **`docs/math-curriculum-draft.md`**, one list for the owner to correct. The build can start on the draft, but
+   nothing goes live (no push of the build) until the owner has corrected it.
+5. University has four books, in study order: ریاضی عمومی ۱، ریاضی عمومی ۲، معادلات دیفرانسیل، ریاضیات مهندسی. The
+   grade stays one choice, «دانشگاه»; the Math room has a book switch, like the stream switch of 11th and 12th.
+
+The 🎯 Konkur tab doesn't change in this step.
+
+### As built (2 December 2026, on `app-5-topics`, not committed)
+
+Built as planned, with these differences:
+- **Routes**: a topic is `#courses/math/topic/<topic>[/<chapter>]` (the topic first, so a practice result's 📚 Topics
+  button can open it without a chapter); a chapter is `#courses/math/chapter/<chapter>[/<topic to highlight>]`.
+- **The app's one-time grade question** goes to 🏠 Today afterwards (the page doesn't keep the route it replaced),
+  and has no ‹ Back (there is nothing to go back to).
+- **Persian separators**: next to a digit, «·» looks like the Persian zero «۰» in Vazirmatn ("ریاضی ۱ · ۷ فصل" read
+  as "۷۰۱"), so the Persian texts use «،» or «:» there ("ریاضی ۱، ۷ فصل", «فصل ۵: تابع», «دهم، حسابان ۲، فصل ۴»).
+- **The grade strip in English** uses short names (7th … 12th, University) and scrolls the selected grade into
+  view.
+- **Search** is its own screen: the room's field opens it, with the field, the count, the hits and "Didn't find it?
+  Ask the tutor" (the search text waits in the tutor's field, not sent).
+- **The toolbox's "About <topic>"** keeps the five practice topics' names (`GET /api/me/tools`): the toolbox only
+  offers a topic on a lesson, a question or a topic page, which are always practice topics.
+- **The old `/math_newchat`** clears every topic of the map (`curriculum.MEMORY_TOPICS`).
+- **Sizes**: the first screen 44,856 bytes of 46,080 (+170 for the grade question's routing); `sections/book.js` and
+  `.css` 20 KB of 30; `math.js` and `.css` 20 KB (the old room moved out); the search index 28 KB in Persian, 7 KB
+  gzipped (budget 40 KB).
+- **Tests**: 481 (34 new in `tests/test_topics_by_grade.py`, including one that checks the draft document and the
+  map match), and 25 PostgreSQL tests (4 new: migration 4 on a version-3 database, grade storage, the last five,
+  topic notices). Headless Chrome at 390 px, light and dark, Persian and English: the room, a chapter, a topic,
+  search, the grade question and the tutor on a topic without practice; no horizontal scroll, no console errors.
+
+### What the student sees in the app
+
+- **T1, the 📐 Math room** (`#courses/math`, replacing step 3's room):
+  - The navy header: 📐 Math, the 🧰 button, and the grade strip (هفتم … دوازدهم, دانشگاه). The student's own grade
+    is selected when the room opens and carries a small dot; tapping another grade shows that grade's book without
+    changing the saved grade (`#courses/math/book/<book>`).
+  - For 11th and 12th, the stream switch under the strip (T4): «ریاضی و فیزیک · حسابان ۲» / «تجربی · ریاضی ۳».
+    It browses too; the saved stream is the one selected when the room opens. For university, a book switch in
+    the same place: «عمومی ۱»، «عمومی ۲»، «معادلات دیفرانسیل»، «ریاضیات مهندسی».
+  - "This grade's book: ریاضی ۱ · ۷ فصل" and "Your mastery 18%" (the average over the book's topics that have
+    practice, not started = 0; hidden when the book has none yet).
+  - The search field (T4, below).
+  - «فصل‌ها»: the chapters in the book's order, each with its number, name, "4 topics · 1 with practice" (or
+    "3 topics · tutor only"), and a progress ring (the average mastery of its practice topics); chapters with no
+    practice yet carry «به‌زودی» instead of the ring. The chapter of ▶️ Continue's topic, when it is in this book,
+    is highlighted with "You're here".
+  - Following T1, the old room's tiles (📘 Learn, ✍️ Practice, 🧑‍🏫 tutor, 🧮 Solve, 📈 Plot, 🎯 Konkur Math 🔜), the
+    ⭐ Suggested next card and the level chip go: chapters replace the Learn and Practice lists, the tools are in
+    🧰, ▶️ Continue stays on Today, Konkur has its tab. Old links (`#courses/math/level`, `/learn`, `/practice`)
+    open the room.
+- **T2, a chapter** (`#courses/math/chapter/<chapter>`): the place ("Math · Grade 10 · ریاضی ۱ › Chapter 4"), the
+  name, "3 topics · 1 with practice" and the ring; then the topics in order:
+  - with practice: the number, name, mastery (percent and bar), and «درس» (the lesson, `#courses/math/learn/<topic>`),
+    «تمرین» (the main one, `#courses/math/practice/<topic>`), «از معلم بپرس»; the name opens T3;
+  - without practice: «تمرین به‌زودی», «از معلم بپرس» (the main one) and «خبرم کن» (then "✅ I'll tell you");
+    the name opens the tutor;
+  - the note "The AI tutor already explains every topic; practice questions are being added", and the next chapter
+    at the bottom (the last chapter has none).
+- **T3, a topic with practice** (`#courses/math/topic/<topic>[/<chapter>]`): the place ("ریاضی ۱ › Chapter 4 ·
+  Topic 1"), the name, mastery (bar and percent), the last five answers as dots (right on the first try, right on
+  the second try or after a hint, missed); ✍️ Practice ("Next question: Medium · two tries, with the solution",
+  from the topic's mastery), 📘 the lesson, 🧑‍🏫 Ask the tutor about this topic; "In this lesson" (three short
+  points and the key formula: `lesson()` gains `covers`, new `lesson.<topic>.covers…` texts in both languages for
+  the five topics, in the Persian list at test time), and "After this": the next topic in the chapter (or the
+  next chapter's first). No time estimate (the canvas's "5 minutes": we don't know it).
+- **T4, search** (`#courses/math/search`, so Telegram's back closes it): typing in the room's field searches every
+  grade. "4 topics found", then each hit with its place ("دوازدهم · حسابان ۲ · فصل ۴") and «با تمرین» or «فقط
+  معلم». A topic in several books is listed once per place. A topic with practice opens its T3; one without opens
+  its chapter with that topic highlighted (its tutor and «خبرم کن» are there); a chapter hit opens the chapter. At
+  the bottom: "Didn't find it? Ask the tutor", which opens the tutor with the search text in the question field
+  (not sent).
+- **The tutor** (step 4's screen) now takes any topic of the map: "Math · Grade 11 › حدهای یک‌طرفه", the topic's own
+  conversation, the same chips and daily limit.
+- **👤 Profile → 🎓 Grade** and **the welcome's second step** offer the grade choices (below) instead of the four
+  levels.
+- **Existing students**: a set-up student without a grade gets one screen, "Which grade are you in exactly?", the
+  next time the app opens (before Today, like the welcome), then the screen they were opening.
+
+### What changes in the chat for everyone (tested on the test bot first)
+
+1. **Setup step 2 and ⚙️ Settings → 🎓** offer the grade choices instead of the four levels (`btn.level` becomes
+   «🎓 پایه» / "🎓 Grade"). Buttons in old messages that carry a level (`su:v:high_school`, `set:lvl:…`,
+   `math_level:…`) still work: they save the level, and the grade question comes later (point 2).
+2. **Set-up students without a grade**, in private chats, get the grade question once, in place of the screen they
+   asked for, when they send /start, press 🏠 Menu or open 📐 Math: "🎓 One quick question: which grade are you in
+   exactly? Lessons now follow your textbook." Their answer saves the grade and opens that screen. Typed answers,
+   practice and every other button are never interrupted. Answering in the app counts too. Groups never ask.
+3. **📐 Math's ⭐ Suggested next, 📘 Learn's and ✍️ Practice's topic lists, and ▶️ Continue's "Start"** use the
+   practice topics of the student's grade, in the book's order, instead of the level's (e.g. a 12th grader gets
+   مشتق, where "Grade 12 · Konkur" gave تابع). A student without a grade yet, or in a grade with no practice topic
+   yet (9th in the draft), keeps today's level lists.
+4. **Each screen's first line** names the grade: "Math · Grade 10 › Quadratic equations" instead of "Math · Grades
+   10–11 › …". 📊 Progress keeps its sections by level group; its suggestion uses the grade.
+5. **The tutor's prompt** names the grade, the stream and the book, and for a topic its places in the books (below).
+6. **Topic names** move from `topic.*` in `i18n` to the curriculum map. Two change, in the chat too (decision 8):
+   «تابع» → «مقدار تابع» and «مشتق» → «قاعده‌های مشتق‌گیری».
+7. Nothing visible: every practice answer (chat or app) also keeps the last five results.
+8. The old English `/level` command keeps the four groups; it clears a saved grade outside the new group, so that
+   student is asked again.
+
+### Data
+
+**Grade and stream.** Two new columns in `darsai_student`: `grade` (`g7` … `g12`, `uni`; NULL until answered) and
+`stream` (`math`, `exp`; only for `g11` and `g12`). They follow the student into every chat, like the language.
+The choices the student sees (and the API's values) are nine: `g7`, `g8`, `g9`, `g10`, `g11-math`, `g11-exp`,
+`g12-math`, `g12-exp`, `uni`.
+
+**University's book: no saved preference.** A student often takes two of the four courses in the same term
+(differential equations and engineering math), so one saved book would be wrong half the time, and it would be a
+second question. The room opens on the book of ▶️ Continue's topic when that is a university book, else on ریاضی
+عمومی ۱; the page remembers the book last opened while the app stays open. Everything else uses all four books in
+study order: the practice topics of the grade (today only `calculus`), search, and the tutor's prompt (the topic's
+own book).
+
+**How it relates to today's level.** The level stays, derived from the grade, so everything that reads it keeps
+working:
+
+| | Before | After step 5 |
+|---|---|---|
+| Saved | `level` (4 groups) | `grade` + `stream`; saving a grade also writes its level: 7th–9th → `middle_school`, 10th–11th → `high_school`, 12th → `pre_college`, university → `university` |
+| Difficulty | from each topic's mastery | unchanged: the grade picks which topics are suggested, never how hard |
+| Mastery | `(user_id, level, topic)` | unchanged: `level` is the topic's home level (`TOPIC_LEVEL`, the generator's), not the student's grade, so a topic shown in three books has one mastery row |
+| Setup, Settings, Profile, the welcome | the four levels | the nine grade choices |
+| ▶️ Continue | unfinished question → last practised topic → the level's weakest topic | the same, with the grade's weakest practice topic last (the level's when the grade has none) |
+| The tutor's prompt | "Student level: High School" | "Student: grade 11, Math-Physics stream (Iranian school curriculum)" (the level line while there is no grade) |
+| Old commands (`/level`, `/practice <level>`) | levels | unchanged |
+
+**Asking existing students once.** No backfill: the four groups can't tell 7th from 9th, and even university is
+asked once, so there is one rule, "no grade yet". `/api/me` gains `grade_needed` (set up, no grade); the app shows
+its one-screen question; the chat asks at /start, 🏠 Menu and 📐 Math (above). The first answer, in either place,
+ends it for both.
+
+**The last five answers.** A new column on `darsai_mastery`, `recent` (up to five letters, oldest first: `f` right
+on the first try, `s` right on the second try or after a hint, `m` missed), updated in the same `UPDATE` as the
+mastery by `record_answer` (`recent = RIGHT(recent || %s, 5)`). Students' earlier answers aren't known, so the dots
+start with their next answer.
+
+**«خبرم کن» per topic.** A new table, because a course notice and a topic notice are different things (the course
+one has `/stats` and the coming-soon course list behind it):
+
+```sql
+CREATE TABLE IF NOT EXISTS darsai_topic_notify (
+    user_id BIGINT NOT NULL,
+    course TEXT NOT NULL,          -- 'math' (other courses' topics later)
+    topic TEXT NOT NULL,           -- a topic id from the curriculum map
+    language TEXT NOT NULL,        -- for the announcement, in the student's language
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (user_id, course, topic)
+);
+```
+
+In `modules/notify.py`: `add_topic_notice` (only for a topic without practice; twice is once), `topic_notices`
+(the student's, for the chapter screens), and `topic_notice_summary` for `/stats`. Like the course notice, it can't
+be undone, and 🗑 Delete my data removes it (it has `user_id`, so `delete_student` finds it; the in-memory store goes
+into `privacy._MEMORY_STORES`). Sending the announcement when a topic gets practice is a later step.
+
+**Migration 4** ("Topics by grade: grade and stream, the last five answers, topic notices"): `ALTER TABLE
+darsai_student ADD COLUMN IF NOT EXISTS grade TEXT`, the same for `stream`, `ALTER TABLE darsai_mastery ADD COLUMN IF
+NOT EXISTS recent TEXT NOT NULL DEFAULT ''` (PostgreSQL 11+ adds a column with a constant default without rewriting
+the table), and the new table. Additive only, so a rollback to the previous deploy still runs (with the "schema
+newer than this code" warning).
+
+### The curriculum map (`modules/math/curriculum.py`, no Telegram)
+
+- **Grades** (ids, Persian and English names, their level), **streams**, **books** (id, grade, stream or none,
+  names), **chapters** (id `<book>_<n>`, names, topics in order) and **topics** (id, names). All names in both
+  languages live here, like course names in `modules/courses.py` (the one other exception to "all text in i18n"); a
+  test checks every name has both. The five practice topics' names move here from `topic.*`.
+- **Stable topic ids**: lowercase English, `[a-z][a-z0-9_]*`, at most 24 characters, never `general` or `math`.
+  They are used in routes, mastery and the tutor's memory, so once live an id never changes (a wrong name is fixed,
+  the id stays). The longest one must fit a chat callback (`d1:<owner>:c:math:prac:n:<topic>` within 64 bytes, a
+  test checks) and the tutor memory's 40 characters. Book and chapter ids appear only in the app's routes.
+- **A topic in several books** is one id listed in several chapters (e.g. `quadratics` in ریاضی ۱, حسابان ۱ and
+  ریاضی ۲; most 12th-grade topics in both حسابان ۲ and ریاضی ۳). One mastery row, one tutor conversation, one
+  «خبرم کن», one search entry per place. Topics with the same name but different depth in different grades (e.g. the
+  probability lessons of 7th, 8th and 10th) are separate ids.
+- **The five practice topics** keep their ids (`linear_equations`, `algebra`, `quadratics`, `precalculus`,
+  `calculus`) and are placed in the draft: معادله‌ی درجه اول in 7th ch. 3 and 8th ch. 4; معادله‌ی پرانتزدار in 8th
+  ch. 4; معادله‌ی درجه دوم in ریاضی ۱ ch. 4, حسابان ۱ ch. 1 and ریاضی ۲ ch. 1; مقدار تابع (precalculus) in ریاضی ۱
+  ch. 5; قاعده‌های مشتق‌گیری (calculus) in حسابان ۲ ch. 4, ریاضی ۳ ch. 4 and ریاضی عمومی ۱ ch. 2.
+- **Practice** is still `TOPIC_MODULES` in `topics.py`: a topic has practice when it has a generator (and its
+  `lesson()`), so adding practice later is a generator plus its line there; the map doesn't change.
+  `MATH_MEMORY_TOPICS` (the old `/math_newchat`) becomes every topic of the map.
+- **Functions**: `book_for(grade, stream)`, `chapter(id)`, `places(topic)`, `practice_topics(grade, stream)` (in
+  the book's order, without repeats), `grade_label` / `book_label`, `search_index(lang)`, `fold(text)`.
+- **Checked at import and by tests**: ids unique and well-formed; every chapter has a topic; every topic is in at
+  least one chapter; every practice topic is placed; every grade (and stream for 11th and 12th) has a book.
+- One book per grade and stream, and four for university (decision 2); `books_for(grade, stream)` gives them in
+  study order.
+
+### The tutor for any topic
+
+- **Memory topic**: the topic id, so each topic has its own conversation, as practice topics already do. The app's
+  🧹 clears every topic; Delete my data removes all of it.
+- **Prompt** (`math_tutor_prompt`, the chat and the app): the grade line, and for a topic of the map, its names and
+  places, e.g.:
+
+  ```
+  Student: grade 11, Math-Physics stream (Iranian school curriculum).
+  Topic: One-sided limits (حدهای یک‌طرفه), in Hesaban 1 (حسابان ۱), chapter 5 "Limits and continuity".
+  ```
+
+  plus one rule: "Teach this topic the way the student's textbook does at this grade, and don't rely on what the
+  student hasn't learnt yet." A topic in several books lists each place, and the student's own grade comes first.
+- **The same daily limit, refund and capacity rules**: it goes through `ask_ai_with_memory` like every question
+  (step 4's routes, now validating the topic against the map instead of the five).
+- The toolbox's "About <topic>" takes the topic's name from the screen that opened it, so `GET /api/me/tools` stops
+  sending every topic's name (268 in the draft).
+
+### Search
+
+- **Loading**: `GET /api/me/math/search` gives the whole index in the student's language once, the first time the
+  search field gets focus (not with the room): every chapter and every topic place, with its name, place, book and
+  whether it has practice, and the folding table. The page keeps it while the app is open; an ETag (the map's hash
+  and the language) answers 304 after that. Search then runs in the page as the student types, with no request per
+  letter (slow connections, the read budget).
+- **Spelling differences** are folded the same way on both sides. The rules live once, in `curriculum.fold`; the
+  server sends the page its table, and the page applies it to the names and the query:
+  - Arabic ي ى ئ → ی, ك → ک, ة ۀ → ه, أ إ آ ٱ → ا, ؤ → و;
+  - the half-space (ZWNJ), other invisible marks, «ٔ» (hamza above), tatweel and the short vowels are dropped or made
+    a space; punctuation («،» «؛» «.» «-» quotes, brackets) becomes a space;
+  - Persian and Arabic-Indic digits → 0–9; English letters lower case.
+  
+  A hit needs every word of the query (two letters or more) somewhere in the name with spaces removed, so «مشتق»,
+  «مشتق‌ها», «مشتق ها» and «مشتقها» all find مشتق; «معادله درجه دوم», «معادلهٔ درجه دوم» and «معادله‌ی درجه ۲» all
+  find معادله‌ی درجه دوم; «ريشه» with an Arabic ي finds ریشه.
+- **Order**: the student's own grade and stream first, then the book order (7th → university); at most 30 hits.
+- **Size budget** (a test builds the index from the map in both languages): at most 40 KB uncompressed per
+  language. The draft map with the four university books (84 chapters, 299 topic places) comes to about 26 KB in
+  Persian in a compact form (each place as a short list, chapters in their own table), 5 KB gzipped.
+
+### Server
+
+- `modules/app_math.py` builds the new screens as finished text in the student's language (like today), from the
+  map, `get_mastery`, the active question (for "You're here") and `topic_notices`.
+- Routes, all under `/api/me/`:
+
+  | Route | Budget | What |
+  |---|---|---|
+  | `GET /api/me/math?book=` | read | T1 for a book (default: the student's grade and stream) |
+  | `GET /api/me/math/chapter/<chapter>` | read | T2 |
+  | `GET /api/me/math/topic/<topic>?chapter=` | read | T3 (topics with practice; the chapter gives the place and "After this") |
+  | `GET /api/me/math/search` | read | the search index (ETag) |
+  | `POST /api/me/math/notify` `{topic}` | write | «خبرم کن» for a topic without practice (400 otherwise); answers with the chapter |
+  | `POST /api/me/settings` `{name: "grade", value}` | write | the nine choices (Profile, the welcome, the one-time question); `"level"` stays accepted for a page still open from before the deploy |
+
+  Step 3's lesson and practice routes and step 4's tutor routes stay (the tutor's now take any topic of the map).
+- `/api/me` gains `grade_needed`, the grade choices for Profile and the welcome, and the grade label for Today's
+  ▶️ Continue line.
+
+### Page code and size
+
+- A new section, `webapp/sections/book.js` and `.css` (T1 to T4 and the one-time question), loaded the first time
+  📐 Math opens. `math.js` keeps the lessons, practice and the keypad (23 KB of 30 today, so the new screens don't
+  fit there). `book.js` and its styles stay within the 30 KB budget. The first screen stays as it is (44 KB of 45):
+  only the routing of `grade_needed` goes into `app.js`, a few lines.
+- The welcome's grade step and the one-time question share one list (`sections/welcome.js`).
+- As before: no `innerHTML` in the section scripts, our icons, skeletons while a screen loads, Persian digits.
+
+### Personal data and the policy
+
+- `docs/data-inventory.md`: `darsai_student` gains grade and stream; `darsai_mastery` gains the last five results;
+  a new row for `darsai_topic_notify`.
+- The policy (`privacy.stored`, both languages): "Your language, level and settings" → "Your language, grade and
+  settings"; "the courses you tapped 🔔 Notify me for" → "the courses and topics you tapped 🔔 Notify me for". The
+  last five results are part of "your practice results and progress", already listed.
+
+### /stats
+
+Two lines for choosing which practice to build next (admins left out, as everywhere): students per grade and
+stream (and "not answered yet"), and the ten topics with the most «خبرم کن».
+
+### Tests
+
+- The map: everything checked at import; the five practice topics placed; every grade and stream has a book; the
+  callback and memory lengths; a topic in two books has one mastery row and one tutor memory (a practice answer from
+  either place moves the same percent).
+- Grade storage, in memory and PostgreSQL: saving a grade writes the level; `/level` clears a grade outside the
+  group; migration 4 on a database at version 3 with rows in it; `record_answer` keeps the last five in order (and
+  never more); topic notices (twice is once, refused for a practice topic, deleted by Delete my data, `/stats`
+  without admins); the new `/stats` queries. Every new SQL statement gets its PostgreSQL test.
+- The chat: setup and Settings with the nine choices; old level buttons; the one-time question at /start, 🏠 Menu
+  and 📐 Math (asked until answered, then never; the requested screen opens after it; not in groups; not on typed
+  answers); lists, ⭐ Suggested next and ▶️ Continue by grade, with the level fallback; the first lines; the tutor
+  prompt's grade and topic lines.
+- The app: T1 to T4 payloads in both languages (counts, rings, «به‌زودی», "You're here", next chapter and topic, the
+  last five), browsing doesn't change the saved grade, «خبرم کن», `grade_needed`, the tutor with a topic without
+  practice (prompt, memory topic, the daily limit charged and refunded on failure).
+- Search: every folding rule above with examples in both directions; the order; the 30-hit cap; the index budget.
+- The size budgets, `book.js` in ES5, no `innerHTML`.
+- No load test: nothing every update runs through changes (home and 📐 Math read the same student row they read
+  today).
+
+### Testing order
+
+1. The test bot (`run_local.py`), for the chat: a new student's setup with each kind of grade (with and without a
+   stream); an existing student's one-time question from /start, 🏠 Menu and 📐 Math; ⚙️ Settings → 🎓; the topic
+   lists, ⭐ Suggested next and ▶️ Continue for a 10th and a 12th grader; a tutor question.
+2. After the owner's corrections to the topic lists and the PR to `main`: the live bot, testers only: the one-time
+   question in the app, T1 with every grade and both streams, chapters, a topic, search (including Arabic ي and ك
+   and the half-space), the tutor on a topic without practice, «خبرم کن», on iPhone and Android.
+3. With the test: every new Persian text in one list.
+
+### The owner's decisions (2 December 2026: "Yes, all of them")
+
+1. **The chapter and topic lists** in `docs/math-curriculum-draft.md` (also published as a page for the phone): the
+   owner corrects names, order, missing or extra topics, and where the five practice topics sit. Nothing goes live
+   before this.
+2. **Books**: the four university books are in step 5 (ریاضی عمومی ۱، ریاضی عمومی ۲، معادلات دیفرانسیل، ریاضیات
+   مهندسی). Later: the math stream's هندسه ۱، ۲ و ۳، آمار و احتمال (11th) and ریاضیات گسسته (12th), and the
+   humanities stream's ریاضی و آمار. The map allows several books per grade, so adding one later is data only (and if
+   هندسه ۱ comes, 10th grade gets the stream question too). A humanities student picks the closest grade meanwhile.
+3. **The grade question** is one list of nine: هفتم، هشتم، نهم / دهم / یازدهم ریاضی، یازدهم تجربی / دوازدهم ریاضی،
+   دوازدهم تجربی / دانشگاه.
+4. **The chat asks existing students** at /start, 🏠 Menu and 📐 Math until they answer (and the app on its next open).
+5. **The chat's topic lists follow the grade**, with today's level lists as the fallback.
+6. **The grade strip browses** without changing the saved grade; the saved grade changes in 👤 Profile and ⚙️ Settings.
+7. **The old room's tiles, ⭐ Suggested next and the level chip go**, as T1 shows ("You're here" marks the chapter,
+   the tools are in 🧰, Konkur has its tab).
+8. **Two topic names in the book's words**, in the chat too: precalculus «تابع» → «مقدار تابع» ("Function values"),
+   calculus «مشتق» → «قاعده‌های مشتق‌گیری» ("Rules of differentiation").
+9. **Persian words**: a topic is «درس» as in the books ("۴ درس · ۱ با تمرین"); the lesson button is «درسنامه»; «فقط
+   معلم» and «تمرین به‌زودی»; the short stream labels «یازدهم ریاضی» / «یازدهم تجربی» on buttons.
+10. **«خبرم کن» stays once tapped** (Delete my data removes it), and `/stats` gets the two new lines.
 
 ## Step 6: Konkur mock tests (Math first)
 

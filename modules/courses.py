@@ -16,7 +16,7 @@ The screens are in ui/courses.py.
 """
 
 from dataclasses import dataclass
-from typing import Dict, Tuple
+from typing import Dict, Optional, Sequence, Tuple
 
 from config import BOT_NAME
 from modules.common import PLAIN_TEXT_RULE
@@ -144,16 +144,18 @@ EXAMS = tuple(course_id for course_id, course in COURSES.items() if course.kind 
 COMING_SOON = tuple(course_id for course_id, course in COURSES.items() if not course.live)
 
 
-def tutor_prompt(course_id: str, level: str, topic: str, language: str) -> str:
-    """The AI tutor's system prompt for a course."""
+def tutor_prompt(course_id: str, level: str, topic: str, language: str, student_line: Optional[str] = None,
+                 topic_line: Optional[str] = None, extra_rules: Sequence[str] = ()) -> str:
+    """The AI tutor's system prompt for a course. student_line and topic_line replace the plain level and topic lines
+    (the Math tutor names the student's grade and the topic's books: math/prompts.py)."""
     course = COURSES[course_id]
-    rules = list(course.rules) + [PLAIN_TEXT_RULE]
+    rules = list(course.rules) + list(extra_rules) + [PLAIN_TEXT_RULE]
     if language.lower().startswith(("persian", "farsi")):
         rules.append(PERSIAN_FORMULA_RULE)
     return (
         f"You are {BOT_NAME}, {course.tutor}.\n"
-        f"Student level: {level.replace('_', ' ').title()}.\n"
-        f"Topic: {topic}.\n"
+        + (student_line or f"Student level: {level.replace('_', ' ').title()}.") + "\n"
+        + (topic_line or f"Topic: {topic}.") + "\n"
         f"Respond in {language}.\n\n"
         "Teaching rules:\n"
         + "\n".join(f"{number}. {rule}" for number, rule in enumerate(rules, 1))

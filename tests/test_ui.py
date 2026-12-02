@@ -16,6 +16,7 @@ from modules import activity, ai, courses, input_mode, miniapp, notify, premium,
 from modules.i18n import RTL_LANGUAGES, STRINGS, detect_language, local_digits, t
 from modules.math import math as math_commands
 from modules.math import shared
+from modules.math.grades import split_choice
 from modules.math.shared import get_mastery, get_user_level, next_mastery, record_answer
 from modules.ui import core, groups, home, practice, router, setup, tools, typed
 
@@ -95,6 +96,7 @@ class TelegramMocks(unittest.TestCase):
         activity._FIRST_SEEN.clear()
         premium._FALLBACK.clear()
         notify._FALLBACK.clear()
+        notify._TOPIC_FALLBACK.clear()
         miniapp._FALLBACK.clear()
         stats._seen.clear()
         setup._current.clear()
@@ -111,9 +113,12 @@ class TelegramMocks(unittest.TestCase):
         self.chat_action = self._patch(ExtBot, "send_chat_action")
 
     @staticmethod
-    def existing_student(user_id: int = STUDENT) -> None:
-        """A student who has done setup (or was there before it existed) and has the current bottom keyboard."""
+    def existing_student(user_id: int = STUDENT, grade: str = "g10") -> None:
+        """A student who has done setup (or was there before it existed) and has the current bottom keyboard. Their
+        grade is 10th; grade=None is a student from before grades (asked their grade once: ui/grade.py)."""
         student.finish_setup(user_id, setup.KEYBOARD_VERSION)
+        if grade:
+            student.set_grade(user_id, *split_choice(grade))
 
     def _patch(self, owner, name, returns=None):
         mock = AsyncMock(return_value=returns)
@@ -204,7 +209,7 @@ class StartTests(TelegramMocks):
         buttons = self.buttons(self.markup(menu))
         self.assertEqual(len(buttons), 11)
         self.assertTrue(all(b.callback_data.startswith(f"d1:{STUDENT}:") for b in buttons))
-        self.assertTrue(menu.args[0].startswith("DarsAI 🎓 · Grades 10–11\n\nChoose a course to start:"))
+        self.assertTrue(menu.args[0].startswith("DarsAI 🎓 · Grade 10\n\nChoose a course to start:"))
 
     def test_persian_telegram_users_get_persian(self):
         self.existing_student()
@@ -213,7 +218,7 @@ class StartTests(TelegramMocks):
         self.assertIn("خوش اومدی", welcome.args[0])
         # Mirrored: 🏠 منو sits on the right.
         self.assertEqual([b.text for b in self.markup(welcome).keyboard[0]], ["▶️ ادامه", "🏠 منو"])
-        self.assertIn("منوی اصلی DarsAI 🎓 · دهم و یازدهم", menu.args[0])
+        self.assertIn("منوی اصلی DarsAI 🎓 · دهم", menu.args[0])
         # Mirrored: the first course (Math) sits on the right.
         self.assertEqual(self.markup(menu).inline_keyboard[1][1].text, "📐 ریاضی")
 
@@ -268,7 +273,14 @@ class ButtonTests(TelegramMocks):
         self.press(f"d1:{STUDENT}:set:lvl:wizard")
         self.assertEqual(get_user_level(STUDENT, STUDENT), "high_school")
         labels = [b.text for b in self.buttons(self.markup(self.edit_text.call_args))]
-        self.assertIn("Grades 10–11 ✓", labels)
+        self.assertEqual(labels[:9], ["Grade 7", "Grade 8", "Grade 9", "Grade 10", "Grade 11 · Math-Physics",
+                                      "Grade 11 · Experimental", "Grade 12 · Math-Physics", "Grade 12 · Experimental",
+                                      "University"], "no grade yet: nothing is ticked")
+        self.press(f"d1:{STUDENT}:set:lvl:g12-exp")
+        self.assertEqual((get_user_level(STUDENT, STUDENT), student.get_student(STUDENT)["grade"]), ("pre_college", "g12"))
+        self.assertIn("Grade: Grade 12 · Experimental", self.edit_text.call_args.args[0])
+        self.press(f"d1:{STUDENT}:set:lvl")
+        self.assertIn("Grade 12 · Experimental ✓", [b.text for b in self.buttons(self.markup(self.edit_text.call_args))])
 
     def test_clear_memory_asks_first(self):
         ai.save_exchange(STUDENT, STUDENT, "quadratics", "q", "a")
@@ -630,7 +642,8 @@ class StepFiveTests(TelegramMocks):
     def test_old_lesson_command_uses_the_lesson_screen(self):
         run(math_commands.lesson_command, text_update("/lesson university calculus"), args=["university", "calculus"])
         text, markup = self.last_reply()
-        self.assertTrue(text.startswith("📘 Math · University › Derivatives\n"))
+        # The first line names the student's place (their grade, or here their level), not the topic's.
+        self.assertTrue(text.startswith("📘 Math · Grades 10–11 › Rules of differentiation\n"), text)
         self.assertIn("f'(x) = 6x + 5", text)
 
     # ---------------------------------------------------------------- Ask the tutor
@@ -902,7 +915,7 @@ class StepFiveTests(TelegramMocks):
         self.assertIn("🎓 Grades 10–11", text)
         self.assertIn("Equations with brackets: ▰▰▰▱▱▱▱▱▱▱ 26%\n✅ 1 · ❌ 1", text)
         self.assertIn("Quadratic equations: not started yet", text)
-        self.assertIn("🎓 University\nDerivatives:", text)
+        self.assertIn("🎓 University\nRules of differentiation:", text)
         self.assertNotIn("Grades 7–9", text)
         self.assertIn("Suggested next: Quadratic equations", text)
         routes = self.routes(self.markup(self.edit_text.call_args))
@@ -918,7 +931,7 @@ class ReleaseOneLeftoverTests(TelegramMocks):
     def test_old_buttons_open_the_new_screens(self):
         expected = {
             "menu:math": "📐 Math · Grades 10–11\n📊 Mastery",
-            "main:level": "Choose your level",
+            "main:level": "Which grade are you in?",
             "main:practice": "✍️ Math · Grades 10–11\nPick a topic:",
             "math_action:practice": "✍️ Math · Grades 10–11\nPick a topic:",
             "main:plot": "Type a function",
@@ -938,7 +951,7 @@ class ReleaseOneLeftoverTests(TelegramMocks):
     def test_old_level_button_saves_the_level(self):
         self.press_old("math_level:university")
         self.assertEqual(get_user_level(STUDENT, STUDENT), "university")
-        self.assertIn("Level: University", self.edit_text.call_args.args[0])
+        self.assertIn("Grade: University", self.edit_text.call_args.args[0])
         self.assertIn("Saved", self.answer.call_args.args[0])
 
     def test_old_buttons_belong_to_whoever_presses_them(self):

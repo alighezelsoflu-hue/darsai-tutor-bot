@@ -32,8 +32,9 @@ from modules.common import LANGUAGES
 from modules.courses import COURSES
 from modules.i18n import local_digits, t
 from modules.math.plot import padded_range, parse_plot_input
+from modules.math import curriculum
 from modules.math.prompts import math_tutor_prompt
-from modules.math.shared import Expression, strip_invisible
+from modules.math.shared import Expression, place_level, strip_invisible
 from modules.math.solve_result import SOLVE_EXAMPLES, explain_question, explained_equation, solve_result
 from modules.math.topics import TOPIC_LEVEL
 from modules.ui.practice import topic_label, where_text
@@ -144,9 +145,9 @@ def left_text(user_id: int, lang: str) -> Optional[str]:
 
 
 def tool_topic(topic: Optional[str]) -> str:
-    """"" (any math) or a topic (from a lesson or a question)."""
+    """"" (any math) or a topic of the curriculum map (from a chapter, a lesson or a question): its own memory."""
     topic = topic or ""
-    if topic and topic not in TOPIC_LEVEL:
+    if topic and topic not in curriculum.TOPICS:
         raise BadChange(f"Unknown topic: {topic!r}")
     return topic
 
@@ -158,8 +159,8 @@ def tool_topic(topic: Optional[str]) -> str:
 def tutor_payload(user_id: int, telegram_language: Optional[str], topic: Optional[str] = "") -> Dict:
     """The tutor screen: the conversation on the topic, the questions left today, the chips."""
     topic = tool_topic(topic)
-    lang, level = student_context(user_id, telegram_language)
-    where = where_text(lang, TOPIC_LEVEL[topic], topic) if topic else where_text(lang, level)
+    lang, place = student_context(user_id, telegram_language)
+    where = where_text(lang, place, topic or None)
     history = load_history(user_id, user_id, topic or TUTOR_GENERAL_TOPIC, HISTORY_MESSAGES)
     return {
         "lang": lang,
@@ -184,7 +185,7 @@ def limit_offer(user_id: int, lang: str) -> Optional[Dict]:
             "choices": [{"id": choice, "label": t(lang, f"premium.choice.{choice}")} for choice in premium.CHOICES]}
 
 
-async def tutor_answer(user_id: int, lang: str, level: str, memory_topic: str, question: str, prompt_topic: str) -> Dict:
+async def tutor_answer(user_id: int, lang: str, place: str, memory_topic: str, question: str, prompt_topic: str) -> Dict:
     """Ask the tutor (one question at a time). "status": "answer", or "limit", "too_long", "busy", "unavailable"
     with the chat's translated text."""
     with one_at_a_time(user_id):
@@ -194,7 +195,7 @@ async def tutor_answer(user_id: int, lang: str, level: str, memory_topic: str, q
                 user_id=user_id,
                 topic=memory_topic,
                 user_prompt=question,
-                system_prompt=math_tutor_prompt(level, prompt_topic, LANGUAGES[lang]),
+                system_prompt=math_tutor_prompt(place_level(place), prompt_topic, LANGUAGES[lang], place),
                 max_tokens=1000,
                 temperature=0.22,
             )
@@ -214,9 +215,9 @@ async def ask(user_id: int, telegram_language: Optional[str], question: str, top
     question = strip_invisible(question).strip()
     if not question:
         raise BadChange("The question is empty.")
-    lang, level = await asyncio.to_thread(student_context, user_id, telegram_language)
+    lang, place = await asyncio.to_thread(student_context, user_id, telegram_language)
     memory = topic or TUTOR_GENERAL_TOPIC
-    return await tutor_answer(user_id, lang, level, memory, question, memory)
+    return await tutor_answer(user_id, lang, place, memory, question, memory)
 
 
 def clear(user_id: int, telegram_language: Optional[str]) -> Dict:
@@ -277,8 +278,8 @@ async def explain(user_id: int, telegram_language: Optional[str], equation: str)
     report = (await asyncio.to_thread(solve_result, equation))["report"] if equation else None
     if report is None:
         raise BadChange("Nothing to explain.")
-    lang, level = await asyncio.to_thread(student_context, user_id, telegram_language)
-    return await tutor_answer(user_id, lang, level, TUTOR_GENERAL_TOPIC, explain_question(equation, report), "solve")
+    lang, place = await asyncio.to_thread(student_context, user_id, telegram_language)
+    return await tutor_answer(user_id, lang, place, TUTOR_GENERAL_TOPIC, explain_question(equation, report), "solve")
 
 
 def plot_range(xmin, xmax):

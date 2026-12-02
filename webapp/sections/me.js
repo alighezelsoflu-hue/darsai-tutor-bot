@@ -56,7 +56,7 @@
       return function (item, on) { if (!on) update("/api/me/settings", { name: name, value: item.id }); };
     }
     add(main, element("h1", "", plain(t("app.profile_title"))),
-        element("h2", "", plain(data().labels.level)), choices(me.levels, function (item) { return item.id === me.level; }, setting("level")),
+        element("h2", "", plain(data().labels.level)), choices(me.levels, function (item) { return item.id === me.level; }, setting("grade")),
         element("h2", "", plain(data().labels.language)), choices(me.languages, function (item) { return item.id === me.language; }, setting("language")),
         element("h2", "", plain(premium.title)), element("p", "text", premium.text), element("p", "", premium.question),
         choices(premium.choices, function (item) { return item.picked; }, function (item, on) {

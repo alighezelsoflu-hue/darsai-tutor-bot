@@ -1,6 +1,7 @@
-/* DarsAI Mini App, step 3: 📐 the Math room, 📘 Learn and ✍️ Practice. Loaded the first time Math opens.
+/* DarsAI Mini App, step 3: 📘 Learn and ✍️ Practice, and the math field. Loaded the first time Math opens.
  *
- * Routes after #courses/math: (none) the room, level, learn, learn/<topic>, practice, practice/<topic>.
+ * Routes after #courses/math: learn/<topic>, practice/<topic>. The room, chapters, topics and search (step 5) are
+ * sections/book.js; the tools are sections/tools.js (this section passes their routes on).
  * Everything comes as finished text from /api/me/math… (modules/app_math.py). The server judges every answer:
  * this page never has the answer or the steps before the question is over. The keypad writes the answer (Persian
  * digits for Persian students; the server reads both), and Telegram's main button checks it. ES5 only.
@@ -9,7 +10,6 @@
   "use strict";
 
   var t = app.t, element = app.element, button = app.button, add = app.add, main = app.main, plain = app.plain;
-  var room = null;      // GET /api/me/math (also the Learn and Practice lists)
   var lessons = {};     // "<lang>:<topic>" → GET /api/me/math/lesson/<topic>
   var practice = null;  // {topic, question} or {topic, result}
   var answer = { value: "", phone: false, focus: false };  // what the student has typed (app.mathInput)
@@ -37,17 +37,6 @@
                    add(element("div", "grow"), element("div", "", step.text), formula(step.formula))));
     });
     return box;
-  }
-
-  function topicList(kind) {
-    var list = element("div", "");
-    room.topics.forEach(function (topic) {
-      var row = button("", "card", function () { go(kind + "/" + topic.id); });
-      add(row, element("div", "strong", topic.name));
-      if (kind === "practice") add(row, app.bar(topic.percent), element("div", "hint", topic.detail));
-      add(list, row);
-    });
-    return list;
   }
 
   // ---- talking to the server ----
@@ -83,8 +72,7 @@
     } else if (json.result) {
       practice = { topic: json.result.question.topic, result: json.result };
       answer.value = "";
-      room = null;       // mastery changed
-      app.markStale();   // so did today's goal, ▶️ Continue and 📊 Progress
+      app.markStale();   // today's goal, ▶️ Continue and 📊 Progress changed (the room reloads by itself)
       if (json.result.right) app.celebrate(json.result.goal.reached);  // stars and the success haptic
       else app.haptic("error");
     }
@@ -98,49 +86,6 @@
     shown = "";
     app.render();
     return true;
-  }
-
-  // ---- 📐 the room ----
-  function roomScreen() {
-    add(main, add(element("div", "room-head"), add(element("span", "dot c-math"), app.icon("math")),
-                  element("h1", "", plain(room.title)),
-                  button(plain(room.level.label) + " ▾", "chip", function () { go("level"); })));
-    var next = room.suggested;
-    add(main, add(element("section", "card suggest"), element("div", "hint", plain(next.title)),
-                  add(element("div", "badges"), element("span", "strong", next.name),
-                      element("span", "badge dif-" + next.difficulty_id, plain(next.difficulty))),
-                  button(plain(next.button), "", function () { go("practice/" + next.topic); })));
-    var tiles = element("div", "tiles");
-    room.tiles.forEach(function (tile) {
-      add(tiles, add(button("", "tile" + (tile.soon ? " soon" : ""), function () { openTile(tile); }),
-                     app.icon(tile.id === "konkur" ? "trophy" : tile.id), element("span", "strong", plain(tile.label)),
-                     element("span", "hint", tile.note)));
-    });
-    add(main, tiles, element("h2", "", room.topics_title), topicList("practice"));
-  }
-
-  function openTile(tile) {
-    if (tile.id === "konkur") app.go("konkur");
-    else go(tile.id);  // learn, practice, and the tools: tutor, solve, plot
-  }
-
-  function levelScreen() {
-    add(main, text(plain(room.levels_title), "strong"));
-    var box = element("div", "options");
-    room.levels.forEach(function (level) {
-      var on = level.id === room.level.id;
-      add(box, button((on ? "✓ " : "") + level.label, "option" + (on ? " on" : ""), function () {
-        if (on) return app.goBack();
-        app.change("/api/me/settings", { name: "level", value: level.id }, function (json) {
-          app.setData(json);
-          room = null;
-          app.haptic("success");
-          app.toast(t("app.saved"));
-          app.goBack();
-        });
-      }));
-    });
-    add(main, box);
   }
 
   // ---- 📘 Learn ----
@@ -259,7 +204,7 @@
                           element("div", "strong", t(days === 1 ? "app.streak_short_one" : "app.streak_short", { days: app.digits(days) }))))));
     add(main, add(element("section", "card"), element("h2", "", plain(result.solution_title)), steps(result.steps)));
     var row = otherDifficulty(question);
-    add(row, button(plain(labels().topics), "secondary", function () { go("practice"); }));
+    add(row, button(plain(labels().topics), "secondary", function () { go("topic/" + question.topic); }));
     add(main, row, app.primary(plain(labels().next), function () { newQuestion(question.topic, question.mode); }));
   }
 
@@ -349,16 +294,12 @@
   function render(parts) {
     var screen = parts[0] || "", topic = parts[1] || "";
     if (TOOLS[screen]) return app.section("tools", parts);
+    // The room, a book, a chapter, a topic, search; and the old lists (#…/learn, #…/practice, #…/level).
+    if (!topic || screen === "topic" || screen === "chapter" || screen === "book") return app.section("book", parts);
     var here = app.route(), entering = here !== shown;
     shown = here;
-    if (screen === "practice" && topic) return practiceScreen(topic, entering);
-    if (screen === "learn" && topic) return lessonScreen(topic);
-    if (room && (room.lang !== app.lang() || (entering && !screen))) room = null;  // the room shows what is saved now
-    if (!room) return load("/api/me/math", function (json) { room = json; });
-    if (screen === "level") levelScreen();
-    else if (screen === "learn") add(main, text(room.learn_title, "strong"), topicList("learn"));
-    else if (screen === "practice") add(main, text(room.practice_title, "strong"), topicList("practice"));
-    else roomScreen();
+    if (screen === "practice") return practiceScreen(topic, entering);
+    lessonScreen(topic);
   }
 
   app.mathInput = mathInput;  // for Solve (sections/tools.js)

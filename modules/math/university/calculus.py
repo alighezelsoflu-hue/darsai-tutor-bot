@@ -12,6 +12,8 @@ def lesson() -> dict:
     return {
         "level": "university",
         "topic": "calculus",
+        # What the lesson covers (the app's topic page): three short lines and the key formula.
+        "covers": {"key": "lesson.calculus.covers", "formula": POWER_RULE},
         "intro": [
             ["lesson.calculus.idea", {}, ""],
             ["step.power_rule", {}, POWER_RULE],

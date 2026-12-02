@@ -575,9 +575,12 @@
     if (!data) return;
     setLanguage(data.lang);
     var parts = route().split("/"), tab = parts[0], sub = parts[1] || "";
-    // A new student answers the welcome's three questions first (sections/welcome.js); afterwards it's gone.
-    var welcome = data.setup_done === false;
-    if (welcome !== (tab === "welcome")) return window.location.replace("#" + (welcome ? "welcome" : "today"));
+    // A new student answers the welcome's three questions first, one set up before grades their grade
+    // (sections/welcome.js); afterwards it's gone.
+    var welcome = data.setup_done === false, grade = !welcome && data.grade_needed === true;
+    if ((welcome || grade) !== (tab === "welcome")) {
+      return window.location.replace("#" + (welcome ? "welcome" : grade ? "welcome/grade" : "today"));
+    }
     var live = tab === "courses" && course(sub) && course(sub).live;
     if (stale && !live) return refresh();
     main.textContent = "";
@@ -608,7 +611,7 @@
   // 🧰 Ask the tutor, Solve and Plot over any of these screens (sections/tools.js). From a lesson or a question,
   // the tutor is about its topic.
   function toolboxButton(parts) {
-    var topic = parts[2] === "learn" || parts[2] === "practice" ? parts[3] || "" : "";
+    var topic = parts[2] === "learn" || parts[2] === "practice" || parts[2] === "topic" ? parts[3] || "" : "";
     var node = button("", "toolbox", function () {
       loadSection("tools", function (ok) {
         if (ok) sections.tools.sheet(topic);

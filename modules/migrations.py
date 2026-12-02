@@ -291,6 +291,25 @@ def _activity_by_student(cur) -> None:
     )
 
 
+def _topics_by_grade(cur) -> None:
+    """Mini App step 5: the student's grade and stream, the last five practice results per topic, and 🔔 Notify me
+    for a topic's practice. Additive only: the code before it ignores the new columns and table."""
+    cur.execute("ALTER TABLE darsai_student ADD COLUMN IF NOT EXISTS grade TEXT;")
+    cur.execute("ALTER TABLE darsai_student ADD COLUMN IF NOT EXISTS stream TEXT;")
+    # A constant default: PostgreSQL 11+ adds the column without rewriting the table.
+    cur.execute("ALTER TABLE darsai_mastery ADD COLUMN IF NOT EXISTS recent TEXT NOT NULL DEFAULT '';")
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS darsai_topic_notify (
+            user_id BIGINT NOT NULL,
+            course TEXT NOT NULL,
+            topic TEXT NOT NULL,
+            language TEXT NOT NULL,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            PRIMARY KEY(user_id, course, topic)
+        );
+    """)
+
+
 # ------------------------------------------------------------
 # The list
 # ------------------------------------------------------------
@@ -301,6 +320,7 @@ MIGRATIONS: List[Tuple[int, str, Callable]] = [
     (1, "baseline: every table as of 2026-11-22", _baseline),
     (2, "Mini App reachability test: darsai_miniapp_ping", _miniapp_ping_table),
     (3, "Mini App streak: darsai_daily_activity by student", _activity_by_student),
+    (4, "Topics by grade: grade and stream, the last five answers, topic notices", _topics_by_grade),
 ]
 
 LATEST_VERSION = MIGRATIONS[-1][0]

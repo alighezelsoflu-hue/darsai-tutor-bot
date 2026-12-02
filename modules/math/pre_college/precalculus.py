@@ -10,6 +10,8 @@ def lesson() -> dict:
     return {
         "level": "pre_college",
         "topic": "precalculus",
+        # What the lesson covers (the app's topic page): three short lines and the key formula.
+        "covers": {"key": "lesson.precalculus.covers", "formula": "f(x) = 2x + 1"},
         "intro": [
             ["lesson.precalculus.idea", {}, "f(x) = 2x + 1"],
             ["lesson.precalculus.value", {}, ""],
