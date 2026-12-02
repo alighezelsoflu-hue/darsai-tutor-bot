@@ -127,8 +127,8 @@ COURSES: Dict[str, Course] = {course.id: course for course in (
         ),
     ),
     Course(
-        id="konkur", emoji="🎯", names={"en": "Konkur", "fa": "کنکور"}, kind=EXAM, live=False, hub=(),
-        tutor="a Konkur (Iranian university entrance exam) coach",
+        id="konkur", emoji="🎯", names={"en": "Entrance Exam", "fa": "کنکور"}, kind=EXAM, live=False, hub=(),
+        tutor="a coach for the national university entrance exam (Konkur)",
         rules=(
             "Solve multiple-choice questions step by step, then say which choice is right.",
             "Show a quick way to rule out wrong choices when there is one.",

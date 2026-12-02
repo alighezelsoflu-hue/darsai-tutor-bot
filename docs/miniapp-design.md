@@ -939,7 +939,7 @@ stream (and "not answered yet"), and the ten topics with the most «خبرم ک�
    معلم» and «تمرین به‌زودی»; the short stream labels «یازدهم ریاضی» / «یازدهم تجربی» on buttons.
 10. **«خبرم کن» stays once tapped** (Delete my data removes it), and `/stats` gets the two new lines.
 
-## Step 6: math content for every level (approved; batch 0 being built)
+## Step 6: math content for every level (approved; batch 0 built)
 
 The owner's goal (2 December 2026): lessons and practice for every topic in the curriculum map, so that no topic stays
 "tutor only". Today 5 of the 268 topics have practice; 263 don't. The Eduorium design is parked; nothing here builds
@@ -970,6 +970,17 @@ word.
   for signs); the last step's formula shows the answer; formulas on their own line; no «·» next to a digit in Persian.
 - **Mastery, difficulty, tries and hints work as today** for every new question type (`practice_flow` stays the one
   copy of the rules), except multiple choice's tries (open decision 1).
+- **Enough questions, and no repeats** (the owner's rule, 2 December 2026): every topic has at least 200 different
+  questions per difficulty from a generator, or 30 from a multiple-choice bank, and a new question is never one of the
+  last 20 the student saw in that topic. How: "Enough questions and no repeats", below.
+- **What easy, medium and hard mean** (the owner's decision, 2 December 2026: "Yes, Konkur level"). Grades 10 to 12:
+  easy is like the book's worked examples; medium is like the book's exercises and the final school exam
+  (امتحان نهایی); hard is **Konkur level**: several steps and ideas combined, and in multiple choice, distractors built
+  from the usual traps. Grades 7 to 9: hard stays school level (the book's harder exercises). A topic that is in grade
+  10, 11 or 12 and also elsewhere follows the 10–12 rule (`calculus` is in 12th and at university; `quadratics` in
+  10th and 11th). University's levels are set with its batch. It applies from batch 1 on, and the owner judges it on
+  each batch's review page, which shows three hard samples per topic (one of each other difficulty). Because mastery
+  above 85% needs hard questions (`MASTERY_CEILING`), a full bar in grades 10 to 12 now means Konkur level.
 
 ### Batch 0: what every later batch needs (no new topics)
 
@@ -1046,7 +1057,7 @@ flow, the chat's practice screens, `app_math`, `webapp`), `sections/figures.js` 
 each language (how to write each kind, the option letters), about 80 tests. No topic changes; the five topics keep
 working as today. A review page with one demonstration question per new type.
 
-**Batch 0 as built** (2 December 2026, on `app-6-content`, not committed):
+**Batch 0 as built** (2 December 2026, commit 957c819 on `app-6-content`, pushed):
 - **Option labels**: A–D in English and ۱–۴ in Persian, as on Konkur papers, instead of «الف … د». The chat's picture
   of four graphs can only draw Latin letters and digits (it shows 1–4 for Persian students).
 - **The admins' demonstrations** (`modules/math/demo.py`): one question per kind (multiple choice with formulas and
@@ -1080,6 +1091,181 @@ waitlist and the course notices can use it later.
 - **Reports** progress and a final count to the admin who started it; logs only counts, nothing personal.
 - One message per student and topic, in the language they tapped «خبرم کن» in. Open decision 2.
 
+**Step 6b as built** (2 December 2026, branch `app-6b-broadcast`, not committed):
+- `/announce` (`modules/ui/announce.py`) lists, per topic that has practice now, how many students are waiting, how
+  many messages that makes (one per student), the rows confirmed and not sent yet, and those waiting for topics
+  without practice. Its button "📣 Send N messages" (`ann:go`, the admin's own) confirms. Admin texts are English,
+  like `/stats`.
+- **One message per student** (the owner, 2 December 2026: "Yes, add both"): batch 1 makes 21 topics ready at once,
+  and a message per topic would arrive in a burst and run into Telegram's limit of about one message a second per
+  chat. A student's confirmed rows are claimed together and get one result. One topic: `announce.topic_ready`; several:
+  `announce.topics_ready`, a heading and the topics as a list in the books' order, with up to 3 ✍️ Practice buttons.
+  The language is the one of their latest «خبرم کن». The claim picks up to 25 students, then locks their rows in key
+  order (`FOR UPDATE`) and marks them. A second instance claiming at the same moment waits, finds them taken and looks
+  again, so it never deadlocks, never splits a student and never sends a student twice.
+- **`/announce test`** sends the admin both forms (one topic, then four), in the admin's language, with their buttons.
+  No row changes, and nobody else gets anything. The owner approves the message this way before batch 1, and the real
+  sending is tested with batch 1.
+- **Migration 5** adds four nullable columns to `darsai_topic_notify`: `queued_at` and `queued_by` (an admin
+  confirmed; the reports go to them), `notified_at` (set when the row is claimed, before sending) and
+  `notify_result` (`sending`, `sent`, `blocked`, `failed`). `queued_at` is more than the plan named. Without it, a
+  restart would have to send every waiting row of a topic that has practice, so deploying batch 1 would announce
+  without the admin's tap; with it, only rows an admin confirmed are resumed.
+- **The sender** (`modules/broadcast.py`) is general: a `Campaign` gives `claim`, `finish`, `release`, `admins` and
+  `pending`, so the 💎 Premium waitlist and the course notices can use it later. It claims 25 students at a time and
+  sends about 25 messages a second.
+  Only `RetryAfter` is sent again (up to 3 tries, waiting as asked, at most 2 minutes). A timeout or a lost connection
+  counts as failed, because the message may have arrived. A clean stop (shutdown) puts the claimed rows that were never
+  tried back in the queue. A crash leaves them `sending`, and they are not resent. `start()` while it is already
+  sending makes the run look for rows once more before it ends, so rows confirmed meanwhile go out in the same run.
+  Progress goes to the admin once a minute, then a final count. The logs hold counts only.
+- **The student's message** (both languages; the owner reviews the Persian): "🔔 Practice is ready: {topic}", or
+  for several topics "🔔 Practice is ready for topics you asked about:" and the list. It has ✍️ Practice: {topic} (the
+  chat's practice of that topic) and 📚 Open DarsAI when the app is open to them.
+- **Personal data**: the new columns are in the row Delete my data already removes. `docs/data-inventory.md` names
+  them. The policy's "the topics you tapped 🔔 Notify me for" still covers it, so its text is unchanged.
+- **With it** (the owner, 2 December 2026, through the review session): "Konkur" became "Entrance exam" in English
+  wherever students see it. The course name is "Entrance Exam", the level "Grade 12 · Entrance exam", the app's tab
+  "Exam prep", and the 🔜 texts, the hub button and the Premium pick changed to match. The 🎯 course's draft tutor role
+  is "a coach for the national university entrance exam (Konkur)". Persian keeps «کنکور», and ids such as `konkur`
+  don't change.
+- **Tests**: 532 in all, with 14 new in `tests/test_announce.py` and a few changed for the rename. PostgreSQL has 27,
+  2 of them new: migration 5 on a version-4 database, and the queue, claim, finish and release SQL, with two claims
+  at the same moment taking different students, each student whole (run 20 times: no deadlock, no split).
+
+### Enough questions and no repeats (the owner's rule, 2 December 2026; plan, waiting for the owner's OK)
+
+The owner: every topic must always have enough easy, medium and hard questions, and a student shouldn't get the same
+question again soon. Today, different questions in 30,000 draws (the owner's count):
+
+| Topic | Easy | Medium | Hard | Under 200 |
+|---|---|---|---|---|
+| `linear_equations` | 312 | 1,848 | 11,734 | |
+| `algebra` | 120 | 3,024 | 6,844 | easy: a(x + b) = c with a 2–5, b 1–5, x 1–6 is 120 questions in all |
+| `quadratics` | 15 | 55 | 198 | all three: easy is two different roots from 1–6 (15 pairs), medium roots from −5 to 5 (55 pairs) |
+| `precalculus` | 225 | 495 | 7,398 | |
+| `calculus` | 18 | 6,122 | 22,249 | easy: a·xⁿ with a 1–6 and n 2–4 is 18 questions |
+
+The owner named quadratics easy and medium and calculus easy; algebra easy (120) and quadratics hard (198) are under
+the minimum too, so batch 1 changes them as well (part 4), or the new test would fail on the day it lands.
+`quadratics` (10th and 11th) and `calculus` (12th) also come under the Konkur-level rule for hard (above), so their
+hard questions change in batch 1 rather than being widened at school level and changed again later.
+
+**1. What "different" means: a question's fingerprint.** `practice_flow.fingerprint(question)` is the first 8 hex
+characters of a SHA-256 over what the student sees: the prompt and its params, the formula lines, the figure, and the
+options as a set (their order is the shuffle's, not the question's). Not the answer or the steps, which follow from
+the question. It is taken from the generator's output and stored in the question as `fp`. The count test, the review
+page and the no-repeats rule all use this one definition.
+
+**2. The minimum, checked by a test** (`tests/test_content.py`, in CI with the rest):
+- every topic of `TOPIC_MODULES` (not the admins' demonstrations) at every difficulty: each topic answers all three,
+  because mastery and 🔽 Easier / 🔼 Harder can ask for any of them;
+- it draws with fixed seeds until it has found the minimum number of different fingerprints, at most 5,000 draws, and
+  a failure names the topic, the difficulty and the count reached. `CONTENT_SAMPLES` (the quick local run) doesn't
+  shorten it;
+- the minimum is **200 for a generator** and **30 for a multiple-choice bank**. Which topic and difficulty is a bank is
+  listed in the test itself (`BANKS`), so a lowered minimum shows in the diff the review session reads. Banks are
+  templated wherever they can be: one reviewed question whose numbers, solids or functions vary, so the owner reviews
+  one text instead of many. A bank of fixed questions needs 30 written ones per difficulty;
+- the fingerprint has its own tests: the same question with its options in another order has the same fingerprint;
+  another number in the formula, another prompt param or another figure gives another fingerprint;
+- its running time is measured and written in batch 1's "as built" notes (a healthy generator finds 200 in a few
+  hundred draws).
+
+**3. The counts on every review page** (`scripts/review_page.py`): a table at the top with each topic of the batch
+(and each changed live topic) at each difficulty: different questions in 30,000 draws (the owner's measure), the minimum,
+✅ or ❌, and the forms each difficulty draws from. The script stops with an error when a count is under its minimum,
+so a page with a ❌ is never published.
+
+**4. Batch 1 changes the live topics that are under the minimum or under the Konkur rule.** Each difficulty first
+picks one of its forms, each with the same chance, so every form comes up often; then its numbers.
+
+| Topic, difficulty | Today | In batch 1 | Different questions |
+|---|---|---|---|
+| quadratics, easy | x² + bx + c with two different roots from 1–6 (15) | that with roots from 1–12; x² = n² and x² − n² = 0 (n 1–12); x(x − a) = 0, x² − ax = 0 and x² = ax (a ±1–12); kx² = kn² (k 2–5, n 1–9); a leading coefficient, k(x − r₁)(x − r₂) multiplied out (k 2–5, roots 1–7) | 282 |
+| quadratics, medium | roots from −5 to 5, a = 1 (55) | roots from −9 to 9, not both positive (those are easy's); a leading coefficient k 2–5 with roots from −6 to 6, not both positive; x² = k for k 2–30 not a square (answers √k and −√k); (x + p)² = q² (p ±1–9, q 1–9) | 574 |
+| quadratics, hard | one root a fraction: p 2–3, the whole root from −5 to 5 (198) | **Konkur level**: today's form widened (p 2–4 with q/p in lowest terms, the whole root from −6 to 6: 338 alone); the roots' sum and product used without solving (x₁² + x₂², 1/x₁ + 1/x₂, \|x₁ − x₂\|); a parameter m for a double root, or for a given root and then the other one; x⁴ − (a² + b²)x² + a²b² = 0 (four roots, through t = x²) | over 1,000 (counted when built) |
+| algebra, easy | a(x + b) = c, a 2–5, b 1–5, x 1–6 (120) | a 2–6, b 1–9, x 1–9 (c at most 108) | 405 |
+| calculus, easy | a·xⁿ, a 1–6, n 2–4 (18) | a·xⁿ (a ±1–9, n 2–6); a·xⁿ + c (the number's derivative is 0); a·x + b | 2,034 |
+| calculus, hard | a cubic with every term (22,249) | **Konkur level** (12th's Rules of differentiation): f′(a) for a product, a quotient, (ax + b)ⁿ or √ of a polynomial (a number); multiple choice for f′(x) with the usual traps as distractors (the chain's inner derivative forgotten, the quotient rule's sign swapped, (fg)′ taken as f′g′). Today's cubic joins medium | over 1,000 (counted when built) |
+
+(The exact counts are worked out by listing every combination; the test confirms them.) `precalculus` (10th) stays as it
+is until batch 2 (10th), where its hard becomes Konkur level; `linear_equations` and `algebra` are 7th and 8th grade
+topics, so their hard stays school level. With them:
+- **new texts**: step texts (take the square root of both sides; x + p = q or x + p = −q; divide by the leading
+  coefficient first, which is today's `step.divide`; the derivative of a number is 0; the sum and product of the roots;
+  put t = x²; the product, quotient and chain rules), prompts for the new hard questions, the `mistake.*` texts for the
+  calculus traps, and one more example in the quadratics lesson (x² = k), about 25 in each language. They go on
+  batch 1's review page with the counts;
+- **the harness** checks every new prompt a second way (`INDEPENDENT`): the roots' sum and product by solving
+  numerically, a parameter by putting it back and checking the discriminant or the given root, the four roots by
+  putting them back, f′(a) by a numeric derivative;
+- **the value checker reads ±**: `±3`, `x = ±√7` and «±۳» count as two answers, because students write x² = 9's answer
+  that way (today `±√7` can't be read: it uses no try and gets the example "2, -3" again). The keypad stays as it is;
+- this changes what every live student practises in these three topics, in the chat and the app, so the owner's
+  live-bot test covers easy, medium and hard in each of them. Questions already stored keep working (they carry their
+  answer and steps).
+
+**5. No repeats.** A new question is never one of the last 20 the student saw in that topic (any difficulty, the chat
+and the app together).
+- **Stored with the mastery**: `darsai_mastery.seen`, `TEXT NOT NULL DEFAULT ''`, the fingerprints of the last 20
+  questions shown in the topic, 8 characters each, newest last, at most 160 characters: kept the way `recent` keeps the
+  last five results. **Migration 6** (step 6b's `notified_at` is 5), additive only: code from before ignores the
+  column, a constant default doesn't rewrite the table, and the 5-second lock timeout applies as always.
+- **When a question is shown** (`practice_flow.start`, which the chat and the app both call for every new question,
+  🔽 Easier, 🔼 Harder and ⏭ Skip included): in the same transaction that saves the active question, one more
+  statement adds the fingerprint, `seen = RIGHT(seen || fp, 160)`, unless it is already the newest. It changes nothing
+  else: not `updated_at` (so ▶️ Continue's "topic practised last" and every list stay as they are), not the counts,
+  not `recent`, and it never creates a mastery row (a topic still appears in progress only once a question in it is
+  answered). It is one SQL step, so a question made in the chat and one made in the app at the same moment are both
+  kept; a list read earlier is never written back.
+- **When a question ends** (`record_answer`, in the UPDATE it already runs): the fingerprint is added unless it is
+  already the newest. This covers the first question in a topic, which had no row to note it in when it was shown.
+  Questions skipped before the first answer in a new topic aren't remembered; that is accepted.
+- **Making a question** (`make_question`): one read of the topic's row (its mastery and `seen`), in every mode. Today
+  only the automatic mode reads, and it reads every topic's row; the new read is one row. Then up to
+  `NEW_QUESTION_TRIES` (10) draws, and the first one not in `seen` is used. If all 10 were seen (a small bank, or a
+  student far into a 30-question bank), the one seen longest ago among them is used, quietly: no message and no error,
+  the student simply gets a question. A generator takes under 5 ms (the harness checks), so 10 draws stay under 50 ms
+  at worst, in the thread the question is already made in.
+- The admins' demonstrations aren't remembered (they have no mastery row and repeat by design). A question stored
+  before this change (without `fp`) works as before.
+- **Without a database** the `MASTERY_FALLBACK` entry gains `seen`, changed the same way: never creating an entry, never
+  moving it to the front (that order is "most recently practised").
+- **Personal data**: `seen` is in `darsai_mastery`, which has `user_id`, so 🗑 Delete my data already removes it, and
+  `MASTERY_FALLBACK` is already in `privacy._MEMORY_STORES`. It holds fingerprints only, not the questions or the
+  answers. `docs/data-inventory.md` adds it to the `darsai_mastery` line, and the policy's practice line becomes (the
+  owner reviews the Persian): "• Your practice results and progress, and which questions you saw lately, so they don't
+  repeat" / «• نتیجه‌ی تمرین‌ها و پیشرفتت، و اینکه کدوم سؤال‌ها رو اخیراً دیدی، تا تکراری نشن».
+- **Size**: at most 160 bytes per student and topic, about 30 MB at the goal of 20,000 students with 10 topics each.
+- **Speed**: one more statement per new question, inside a transaction that already runs, and in the pinned modes one
+  small read (the topic's one row, never more). It touches every practice question, so the load test runs again (in
+  memory and with `--database-url`) and `docs/load-test.md` gets the comparison: database calls per new question
+  before and after step 6c, and CPU per update.
+- **Tests**. In memory: a simulated student taking 100 questions in a row in each live topic at each difficulty never
+  gets one of their last 20 (fixed seeds); Skip, Easier and Harder count as seen; the chat and the app share one list;
+  a test generator with only 3 possible questions still gives a question every time, after at most 10 draws (the
+  quiet fallback, the one seen longest ago); the list keeps 20; showing a question doesn't change ▶️ Continue's topic
+  or the progress screen and creates no mastery entry; Delete my data clears it. In PostgreSQL
+  (`tests/test_postgres.py`): migration 6 on a table that has rows (they get ''); the shown-question statement keeps the
+  newest 20, leaves `updated_at`, the counts and `recent` alone, creates no row and doesn't add the newest fingerprint
+  twice; `record_answer` adds it without doubling; two additions at the same moment from two connections both stay.
+
+**6. Order.** Step 6b (the broadcast sender, migration 5) → **step 6c: no repeats** (part 5 on its own small branch,
+migration 6, the owner's live-bot test on today's five topics) → **batch 1** (parts 1–4 with the 21 new topics: the
+count test arrives with the widened generators, so CI stays green). Step 6c is its own step because it changes every
+practice question for every student and carries a migration; batch 1's topics then get it without extra work. Step
+6c's size: `practice_flow`, `shared`, `migrations`, the policy line in both languages, `docs/data-inventory.md`, about
+15 tests and the load test. Batch 1 grows by the changed live generators (quadratics, algebra, calculus), ± in the value
+checker, about 25 new texts in each language, the count test and the review page's table, and about 15 tests.
+
+**The owner's decisions** (recommendations first):
+1. Change algebra easy (widened) and quadratics hard in batch 1 too (recommended: both are under 200), with quadratics
+   hard and calculus hard going straight to Konkur level there (recommended: they change anyway), and precalculus's
+   hard in batch 2.
+2. No repeats as step 6c, its own small step before batch 1 (recommended), or inside batch 1.
+3. The policy line above, in both languages.
+
 ### Batch 1: 12th grade (حسابان ۲ and ریاضی ۳): 21 topics
 
 | Topic | Practice | Answer type | Figure |
@@ -1108,9 +1294,15 @@ waitlist and the course notices can use it later.
 | The law of total probability | generator: two-urn and test problems | value (a fraction) | |
 
 About 20 generators (one of them with a bank beside it) and 1 bank-only topic: the banks are Visual thinking and
-Differentiability's concept questions, about 15 questions each. Every new type of batch 0 except `set` is used here. **Size**: about 21 generator modules and 21 content files (lessons), about
-60 tests on top of the harness; **the owner's review**: about 21 lessons (around 8 Persian texts each), about 30
-Persian bank questions, and about 63 sample questions on the page.
+Differentiability's concept questions. Under the owner's minimum (above) each needs at least 30 different questions
+per difficulty, so both are templated: Visual thinking draws a solid (cube, cuboid, cylinder, cone, sphere, prism,
+pyramid), its size and a cutting plane, and asks for the cross-section; Differentiability's concept questions draw a
+piecewise function and its numbers and ask whether it is differentiable at the join. Every new type of batch 0 except
+`set` is used here. Batch 1 also widens the live topics under the minimum ("Enough questions and no repeats", part 4).
+**Size**: about 21 generator modules and 21 content files (lessons), about 60 tests on top of the harness; **the
+owner's review**: about 21 lessons (around 8 Persian texts each), the banks' templates (fewer texts than single questions
+would need), the counts table, and about 105 sample questions on the page (three hard ones per topic, for judging the
+Konkur level). Hard is Konkur level in all 21 topics.
 
 ### The later batches (planned the same way when each one starts)
 
@@ -1136,6 +1328,8 @@ with its memory measured against Render's 512 MB before that batch is pushed (th
 
 - The harness over every new generator and bank; each topic's lesson in both languages; the chat and the app showing a
   question of each kind used, and its result.
+- The minimum count (200 different questions per difficulty for a generator, 30 for a bank), and the counts table on
+  the batch's review page.
 - The answer readers for the batch's kinds with the inputs students type (Persian digits, «بی‌نهایت», `U`, `<=`).
 - Headless Chrome at 390 px (light and dark, both languages) for new screens and figures; a PNG figure in the chat.
 - The size budgets (each section ≤ 30 KB; `figures.js` too).

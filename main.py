@@ -16,6 +16,7 @@ from modules.alerts import (
     blip_text, connection_blips, init_sentry, is_connection_blip, register_alert_handlers, scrub_console_logs,
     start_alerts, stop_alerts,
 )
+from modules import broadcast
 from modules.ai import ai_callback_handler, close_http_client, open_http_client, register_ai_handlers
 from modules.db import close_pool
 from modules.math.math import register_math_handlers
@@ -23,6 +24,7 @@ from modules.i18n import detect_language, t
 from modules.migrations import migrate
 from modules.privacy import drop_kept_usage
 from modules.stats import register_stats_handlers
+from modules.ui.announce import CAMPAIGN as TOPIC_NOTICES
 from modules.ui.core import Screen
 from modules.ui.home import home_view
 from modules.ui.miniapp import bind as bind_miniapp, setup_menu_buttons
@@ -181,10 +183,12 @@ async def lifespan(app: FastAPI):
         secret_token=WEBHOOK_SECRET_TOKEN,
     )
     logger.info("%s webhook registered.", BOT_NAME)
+    await broadcast.resume(telegram_app.bot, [TOPIC_NOTICES])  # an /announce an admin confirmed before a restart
     logger.info("Started in %.1f s: %s.", metrics.uptime_seconds(), metrics.describe())
     try:
         yield
     finally:
+        await broadcast.stop()  # what was claimed and never tried goes back in the queue
         await stop_alerts()  # alerts still being sent
         await telegram_app.stop()
         await telegram_app.shutdown()

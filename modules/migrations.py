@@ -310,6 +310,18 @@ def _topics_by_grade(cur) -> None:
     """)
 
 
+def _topic_announcements(cur) -> None:
+    """Mini App step 6b: telling the students who tapped «خبرم کن» that their topic has practice now (/announce,
+    modules/broadcast.py). Additive only, nullable columns with no default (no table rewrite):
+    queued_at / queued_by  an admin confirmed the sending (rows nobody confirmed are never sent, even after a restart)
+    notified_at            set before the message is sent, so a crash never sends it twice
+    notify_result          sending (claimed; still so after a crash: not resent), sent, blocked, failed"""
+    cur.execute("ALTER TABLE darsai_topic_notify ADD COLUMN IF NOT EXISTS queued_at TIMESTAMPTZ;")
+    cur.execute("ALTER TABLE darsai_topic_notify ADD COLUMN IF NOT EXISTS queued_by BIGINT;")
+    cur.execute("ALTER TABLE darsai_topic_notify ADD COLUMN IF NOT EXISTS notified_at TIMESTAMPTZ;")
+    cur.execute("ALTER TABLE darsai_topic_notify ADD COLUMN IF NOT EXISTS notify_result TEXT;")
+
+
 # ------------------------------------------------------------
 # The list
 # ------------------------------------------------------------
@@ -321,6 +333,7 @@ MIGRATIONS: List[Tuple[int, str, Callable]] = [
     (2, "Mini App reachability test: darsai_miniapp_ping", _miniapp_ping_table),
     (3, "Mini App streak: darsai_daily_activity by student", _activity_by_student),
     (4, "Topics by grade: grade and stream, the last five answers, topic notices", _topics_by_grade),
+    (5, "Topic announcements: queued, notified and the result per topic notice", _topic_announcements),
 ]
 
 LATEST_VERSION = MIGRATIONS[-1][0]
