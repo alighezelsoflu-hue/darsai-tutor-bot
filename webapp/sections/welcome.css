@@ -12,3 +12,5 @@
 button.choice { font-weight: 700; font-size: 1.05rem; min-height: 56px; border: 2px solid transparent; }
 button.choice.on { border-color: var(--accent); }
 .welcome-head .topbar button.link { color: #FFFFFF; }
+.grades { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.grades button.card { margin: 0; }

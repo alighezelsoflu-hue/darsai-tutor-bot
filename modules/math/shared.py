@@ -8,7 +8,8 @@ from typing import Callable, Dict, List, Optional, Tuple
 
 from modules.activity import add_practice_answer
 from modules.db import connection, db_configured
-from modules.student import get_student, set_level
+from modules.math.grades import GRADE_LEVEL, LEVEL_GRADE, choice_of, split_choice
+from modules.student import get_student, set_grade, set_level
 
 LEVELS = {
     "middle": "middle_school",
@@ -61,9 +62,9 @@ def normalize_difficulty(text: str, default: str = "") -> str:
     return next((d for d in DIFFICULTIES if key in (d, d[0])), default)
 
 
-def get_user_level(chat_id: int, user_id: int) -> str:
-    """The student's level. It is the same in every chat."""
-    level = get_student(user_id)["level"]
+def get_user_level(chat_id: int, user_id: int, student: Optional[Dict] = None) -> str:
+    """The student's level. It is the same in every chat. student: their get_student() row, if already read."""
+    level = (student or get_student(user_id))["level"]
     if level:
         return normalize_level(level)
     if db_configured():
@@ -77,11 +78,50 @@ def get_user_level(chat_id: int, user_id: int) -> str:
 
 
 def set_user_level(chat_id: int, user_id: int, level: str) -> str:
-    """Save the student's level for every chat. chat_id is kept for callers' convenience."""
+    """Save the student's level for every chat. chat_id is kept for callers' convenience. A saved grade outside the
+    level is cleared (modules/student.set_level)."""
     level = normalize_level(level)
     set_level(user_id, level)
     return level
 
+
+def set_user_grade(user_id: int, choice: str) -> str:
+    """Save the student's grade choice ("g11-math"…, modules/math/grades.CHOICES) with its level. Returns the choice."""
+    grade, stream = split_choice(choice)
+    set_grade(user_id, grade, stream)
+    return choice
+
+
+def place_of(student: Dict, level: str) -> str:
+    """What the student's lists and first lines follow: their grade choice ("g10", "g12-exp"…), or before they gave
+    it, their level."""
+    return choice_of(student.get("grade"), student.get("stream")) or level
+
+
+def get_user_place(chat_id: int, user_id: int, student: Optional[Dict] = None) -> str:
+    """The student's place (place_of): their grade choice, else their level. student: their get_student() row, if
+    already read."""
+    student = student or get_student(user_id)
+    choice = choice_of(student.get("grade"), student.get("stream"))
+    return choice or get_user_level(chat_id, user_id, student)
+
+
+def place_level(place: str) -> str:
+    """The level of a place (a grade choice or a level)."""
+    if place in LEVELS.values():
+        return place
+    return GRADE_LEVEL[split_choice(place)[0]]
+
+
+def default_grade(place: str) -> str:
+    """The grade a place's lists start from: the grade itself, else the first grade of the level."""
+    return split_choice(place)[0] if place not in LEVELS.values() else LEVEL_GRADE[place]
+
+
+# The last results per topic, oldest first: f right on the first try, s right on the second try (or after a hint),
+# m missed. Kept in darsai_mastery.recent.
+RECENT_LETTERS = {"first_try": "f", "second_try": "s", "missed": "m"}
+RECENT_KEPT = 5
 
 # Mastery is how well a student knows a topic, from 0 to 1. It is the same in every chat.
 # A correct answer moves it a step towards the ceiling of the question's difficulty, so easy questions
@@ -134,36 +174,40 @@ def record_answer(user_id: int, level: str, topic: str, difficulty: str, outcome
             after = next_mastery(before, difficulty, outcome)
             cur.execute("""
                 UPDATE darsai_mastery
-                SET mastery=%s, correct_count=correct_count + %s, wrong_count=wrong_count + %s, updated_at=NOW()
+                SET mastery=%s, correct_count=correct_count + %s, wrong_count=wrong_count + %s,
+                    recent=RIGHT(recent || %s, %s), updated_at=NOW()
                 WHERE user_id=%s AND level=%s AND topic=%s
-            """, (after, correct, 1 - correct) + key)
+            """, (after, correct, 1 - correct, RECENT_LETTERS[outcome], RECENT_KEPT) + key)
             add_practice_answer(user_id, cur)
         return before, after
     add_practice_answer(user_id)
     with _FALLBACK_LOCK:
-        entry = MASTERY_FALLBACK.setdefault((user_id, level, topic), {"mastery": 0.0, "correct": 0, "wrong": 0})
+        entry = MASTERY_FALLBACK.setdefault((user_id, level, topic), {"mastery": 0.0, "correct": 0, "wrong": 0, "recent": ""})
         before = entry["mastery"]
         entry["mastery"] = next_mastery(before, difficulty, outcome)
         entry["correct"] += correct
         entry["wrong"] += 1 - correct
+        entry["recent"] = (entry.get("recent", "") + RECENT_LETTERS[outcome])[-RECENT_KEPT:]
         # Most recently practised first, like the database query.
         MASTERY_FALLBACK[(user_id, level, topic)] = MASTERY_FALLBACK.pop((user_id, level, topic))
         return before, entry["mastery"]
 
 
 def get_mastery(user_id: int) -> Dict[Tuple[str, str], Dict[str, float]]:
-    """{(level, topic): {"mastery", "correct", "wrong"}} for every topic the student has practised.
+    """{(level, topic): {"mastery", "correct", "wrong", "recent"}} for every topic the student has practised.
 
-    The most recently practised topic comes first.
+    The most recently practised topic comes first. The level is the topic's home level (topics.TOPIC_LEVEL), so a
+    topic shown in several books has one entry.
     """
     if db_configured():
         with connection() as conn, conn.cursor() as cur:
             cur.execute("""
-                SELECT level, topic, mastery, correct_count, wrong_count
+                SELECT level, topic, mastery, correct_count, wrong_count, recent
                 FROM darsai_mastery WHERE user_id=%s ORDER BY updated_at DESC
             """, (user_id,))
             rows = cur.fetchall()
-        return {(level, topic): {"mastery": float(m), "correct": c, "wrong": w} for level, topic, m, c, w in rows}
+        return {(level, topic): {"mastery": float(m), "correct": c, "wrong": w, "recent": r}
+                for level, topic, m, c, w, r in rows}
     with _FALLBACK_LOCK:
         entries = [(key, dict(value)) for key, value in MASTERY_FALLBACK.items() if key[0] == user_id]
     return {(level, topic): value for (_, level, topic), value in reversed(entries)}

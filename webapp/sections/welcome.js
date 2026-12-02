@@ -1,7 +1,8 @@
 /* DarsAI Mini App: the welcome for a new student (no setup_done): the language, the grade and the first course, one
  * screen each (#welcome, #welcome/level, #welcome/course), then 🏠 Today. Loaded only for new students. Each answer
  * is saved as it is given, with the chat's own storage, so a student set up here isn't asked again in the chat, and
- * one set up in the chat never sees this. ES5 only.
+ * one set up in the chat never sees this. A student set up before grades (grade_needed) gets one screen,
+ * #welcome/grade: their exact grade, asked once (the chat asks too; either answer ends it). ES5 only.
  */
 (function (app) {
   "use strict";
@@ -41,14 +42,30 @@
     });
   }
 
-  function level() {
-    head(2, t("app.welcome_level"), t("app.welcome_level_hint"));
-    var me = data().profile;
-    me.levels.forEach(function (item) {
-      add(main, button(item.label, "card choice", function () {
-        save("/api/me/settings", { name: "level", value: item.id }, function () { app.go("welcome/course"); });
+  // The nine grade choices (the stream for 11th and 12th), two to a row.
+  function grades(next) {
+    var box = element("div", "grades");
+    data().profile.levels.forEach(function (item) {
+      add(box, button(item.label, "card choice", function () {
+        save("/api/me/settings", { name: "grade", value: item.id }, next);
       }));
     });
+    add(main, box);
+  }
+
+  function level() {
+    head(2, t("app.welcome_level"), t("app.welcome_level_hint"));
+    grades(function () { app.go("welcome/course"); });
+  }
+
+  // Set up before grades: their exact grade, once, then 🏠 Today. Nothing to go back to.
+  function grade() {
+    var bar = main.querySelector(".topbar");
+    if (bar) main.removeChild(bar);
+    var box = add(element("section", "welcome-head"), add(element("span", "dot c-math"), app.icon("math")),
+                  element("h1", "", t("app.grade_title")), element("div", "on-navy", t("app.grade_hint")));
+    add(main, box);
+    grades(function () { window.location.replace("#today"); });
   }
 
   function course() {
@@ -75,6 +92,7 @@
   }
 
   function render(parts) {
+    if (parts[0] === "grade" || data().setup_done) return grade();
     var step = STEPS[parts[0] || ""] || 1;
     if (step === 1) language();
     else if (step === 2) level();

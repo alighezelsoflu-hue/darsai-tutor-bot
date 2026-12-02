@@ -135,10 +135,16 @@
   // ---- 🧑‍🏫 Ask the tutor ----
   function tutorScreen(topic, entering) {
     var chat = chats[topic];
+    if (chat && app.tutorDraft) {  // search's "Didn't find it? Ask the tutor": its text in the field, not sent
+      chat.draft = app.tutorDraft;
+      app.tutorDraft = "";
+    }
     if (!chat || (entering && !waiting[topic])) {
       return load("/api/me/tutor?topic=" + encodeURIComponent(topic), function (json) {
         chats[topic] = json;
-        json.draft = chat ? chat.draft : "";
+        // A draft: what the student had typed, or the search text from "Didn't find it? Ask the tutor".
+        json.draft = chat ? chat.draft : app.tutorDraft || "";
+        app.tutorDraft = "";
       });
     }
     app.hideTabs();

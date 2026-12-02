@@ -10,6 +10,8 @@ def lesson() -> dict:
     return {
         "level": "high_school",
         "topic": "algebra",
+        # What the lesson covers (the app's topic page): three short lines and the key formula.
+        "covers": {"key": "lesson.algebra.covers", "formula": "a(x + b) = c"},
         "intro": [
             ["lesson.algebra.idea", {}, ""],
             ["lesson.algebra.expand", {}, "a(x + b) = ax + ab"],

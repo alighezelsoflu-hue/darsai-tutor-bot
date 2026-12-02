@@ -26,6 +26,7 @@ ROUTES: Dict[str, Route] = {
     "c": courses.course_route,  # c:<course>[:<screen>…], e.g. c:math:prac:n:quadratics
     "cont": courses.continue_route,
     "su": setup.setup_route,
+    "gr": home.grade_route,  # gr:<grade choice>:<h|m>: the one-time grade question (ui/grade.py)
     "set": home.settings_route,
     "prog": progress.progress_route,
     "prem": premium.premium_route,

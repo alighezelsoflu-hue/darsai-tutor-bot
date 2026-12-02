@@ -32,13 +32,15 @@ from telegram.ext import ContextTypes
 
 from config import BOT_NAME
 from modules.courses import COURSES
-from modules.i18n import LANGUAGE_NAMES, UI_LANGUAGES, level_label, t
-from modules.math.shared import set_user_level
+from modules.i18n import LANGUAGE_NAMES, UI_LANGUAGES, t
+from modules.math.grades import CHOICES
+from modules.math.shared import set_user_grade, set_user_level
 from modules.math.topics import LEVEL_ORDER
 from modules.student import claim_keyboard_version, finish_setup, set_language
 
 from .core import Screen, menu_reply_keyboard, student_language
 from .courses import course_grid, course_view
+from .grade import grade_rows
 
 logger = logging.getLogger(__name__)
 
@@ -69,10 +71,9 @@ async def app_welcome(screen: Screen, app_button) -> None:
 
 
 async def ask_level(screen: Screen) -> None:
+    """Step 2: the grade (the nine choices, ui/grade.py)."""
     s = screen
-    # One per row: some level names are too long for half a phone screen.
-    rows = [[s.button(level_label(s.lang, level), "su", "v", level)] for level in LEVEL_ORDER]
-    await s.show(s.t("setup.level"), s.keyboard(rows))
+    await s.show(s.t("setup.level"), s.keyboard(grade_rows(s, "su", "v")))
 
 
 async def ask_course(screen: Screen) -> None:
@@ -104,7 +105,11 @@ async def setup_route(screen: Screen, args: List[str]) -> None:
         await asyncio.to_thread(set_language, screen.user_id, value)
         screen.lang = value
         await ask_level(screen)
+    elif action == "v" and value in CHOICES:
+        await asyncio.to_thread(set_user_grade, screen.user_id, value)
+        await ask_course(screen)
     elif action == "v" and value in LEVEL_ORDER:
+        # A button from before grades: the level now, the grade question later (ui/grade.py).
         await asyncio.to_thread(set_user_level, screen.chat_id, screen.user_id, value)
         await ask_course(screen)
     elif action == "c" and value in COURSES:

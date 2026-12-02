@@ -1,21 +1,4 @@
-/* 📐 Math (sections/math.js): the room, Learn, Practice and the math field. Loaded with the section. */
-.room-head { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
-.room-head h1 { margin: 0; flex: 1; }
-.room-head .dot { border-radius: 14px; width: 44px; height: 44px; }
-.room-head button.chip { margin: 0; font-weight: 700; color: var(--soft-text); }
-.suggest { background: var(--soft); border: 0; box-shadow: none; }
-.suggest .badges { margin: 4px 0 0; }
-.suggest button { margin-top: 10px; }
-.tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-button.tile {
-  margin: 0; min-height: 92px; display: flex; flex-direction: column; align-items: flex-start; gap: 4px;
-  color: var(--text); background: var(--section); text-align: start; border-radius: 18px; box-shadow: var(--shadow);
-  border: 1px solid var(--line); font-weight: 400;
-}
-button.tile .icon { color: var(--accent); }
-html.dark button.tile .icon { color: var(--soft-text); }
-button.tile.soon { border: 1px dashed var(--track); box-shadow: none; }
-button.tile.soon .icon { color: var(--gold); }
+/* 📐 Math (sections/math.js): Learn, Practice and the math field. Loaded with the section. */
 .hints { margin: 0 0 12px; padding: 0; list-style: none; }
 .hints li { display: flex; gap: 8px; margin: 0 0 6px; }
 .hints .icon { color: var(--gold); }

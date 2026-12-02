@@ -32,7 +32,7 @@ TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL", "").strip()
 ALL_TABLES = {
     "darsai_ai_messages", "darsai_ai_usage", "darsai_student", "darsai_user_profile", "darsai_mastery",
     "darsai_active_question", "darsai_input_mode", "darsai_daily_activity", "darsai_premium_waitlist",
-    "darsai_course_notify", "darsai_first_seen", "darsai_schema_version", "darsai_miniapp_ping",
+    "darsai_course_notify", "darsai_first_seen", "darsai_schema_version", "darsai_miniapp_ping", "darsai_topic_notify",
 }
 
 
@@ -52,6 +52,12 @@ def execute(sql: str, params=()):
     with connection() as conn, conn.cursor() as cur:
         cur.execute(sql, params)
         return cur.fetchall() if cur.description else None
+
+
+def old_answer(user_id: int, level: str = "high_school", topic: str = "algebra") -> None:
+    """A practice answer in a database from before migration 4 (record_answer needs its recent column)."""
+    execute("INSERT INTO darsai_mastery (user_id, level, topic, mastery, correct_count) VALUES (%s, %s, %s, 0.18, 1)",
+            (user_id, level, topic))
 
 
 @unittest.skipUnless(TEST_DATABASE_URL, "TEST_DATABASE_URL is not set")
@@ -98,7 +104,9 @@ class PostgresTests(TelegramMocks):
         self.assertIn("Database migration 1 applied: baseline: every table as of 2026-11-22", logs.output[0])
         self.assertIn("Database migration 2 applied: Mini App reachability test: darsai_miniapp_ping", logs.output[1])
         self.assertIn("Database migration 3 applied: Mini App streak: darsai_daily_activity by student", logs.output[2])
-        self.assertIn("Database schema version 3.", logs.output[-1])
+        self.assertIn("Database migration 4 applied: Topics by grade: grade and stream, the last five answers, topic notices",
+                      logs.output[3])
+        self.assertIn("Database schema version 4.", logs.output[-1])
         with self.assertLogs("modules.migrations", "INFO") as logs:
             main.init_databases()
         self.assertEqual(len(logs.output), 1, "nothing to apply the second time")
@@ -106,19 +114,20 @@ class PostgresTests(TelegramMocks):
         self.assertEqual(execute("SELECT COUNT(*) FROM darsai_student"), [(0,)])
         self.assertEqual(execute("SELECT version, name FROM darsai_schema_version ORDER BY version"), [
             (1, "baseline: every table as of 2026-11-22"), (2, "Mini App reachability test: darsai_miniapp_ping"),
-            (3, "Mini App streak: darsai_daily_activity by student")])
+            (3, "Mini App streak: darsai_daily_activity by student"),
+            (4, "Topics by grade: grade and stream, the last five answers, topic notices")])
 
     def test_production_today_only_records_version_1(self):
         older_database()  # the schema production has now, without darsai_schema_version
         student.set_language(1, "fa")
         student.finish_setup(1, 1)
         student.set_language(2, "en")  # a new student in the middle of setup
-        shared.record_answer(1, "high_school", "algebra", "easy", "first_try")
+        old_answer(1)
         activity.mark_active(3, source="insta")
         before = {table: execute(f"SELECT COUNT(*) FROM {table}") for table in self.tables()}
         main.init_databases()
-        self.assertEqual(migrations.schema_version(), 3)
-        self.assertEqual(self.tables() - set(before), {"darsai_schema_version", "darsai_miniapp_ping"})
+        self.assertEqual(migrations.schema_version(), 4)
+        self.assertEqual(self.tables() - set(before), {"darsai_schema_version", "darsai_miniapp_ping", "darsai_topic_notify"})
         self.assertEqual({table: execute(f"SELECT COUNT(*) FROM {table}") for table in before}, before)
         self.assertEqual(student.get_student(2)["setup_done"], False, "still gets the setup questions")
         self.assertEqual(student.get_student(1)["keyboard_version"], 1)
@@ -127,7 +136,7 @@ class PostgresTests(TelegramMocks):
         older_database(setup_columns=False)  # before the course home
         activity.mark_active(1)  # seen by the tracker
         student.set_language(2, "fa")
-        shared.record_answer(3, "high_school", "algebra", "easy", "first_try")  # missing from darsai_first_seen
+        old_answer(3)  # missing from darsai_first_seen
         main.init_databases()
         rows = execute("SELECT user_id, language, setup_done, keyboard_version FROM darsai_student ORDER BY user_id")
         self.assertEqual(rows, [(1, None, True, 0), (2, "fa", True, 0), (3, None, True, 0)])
@@ -139,7 +148,8 @@ class PostgresTests(TelegramMocks):
         self.assertFalse(student.claim_keyboard_version(10, 1), "no notice before setup")
         self.assertTrue(student.finish_setup(10, 1))
         self.assertFalse(student.finish_setup(10, 1))
-        self.assertEqual(student.get_student(10), {"language": "en", "level": None, "setup_done": True, "keyboard_version": 1})
+        self.assertEqual(student.get_student(10), {"language": "en", "level": None, "setup_done": True, "keyboard_version": 1,
+                                                   "grade": None, "stream": None})
         self.assertTrue(student.finish_setup(11, 1), "no row yet")
         # Existing students get the keyboard notice once; /start's welcome counts too.
         self.assertTrue(student.claim_keyboard_version(1, 1))
@@ -257,7 +267,7 @@ class PostgresTests(TelegramMocks):
         execute("INSERT INTO darsai_schema_version (version, name) VALUES (99, 'from a newer deploy')")
         with self.assertLogs("modules.migrations", "WARNING") as logs:
             self.assertEqual(migrations.migrate(), 99)
-        self.assertIn("newer than this code knows (3)", logs.output[0])
+        self.assertIn("newer than this code knows (4)", logs.output[0])
 
     # ---------------------------------------------------------------- storage
 
@@ -439,6 +449,7 @@ class PostgresTests(TelegramMocks):
         ai.save_exchange(-100, user_id, "math", "in the group", "an answer")
         premium.set_choice(user_id, "photo", True, "menu", "fa")
         notify.add_notice(user_id, "biology", "fa")
+        notify.add_topic_notice(user_id, "parabola", "fa")
         execute("INSERT INTO darsai_user_profile (chat_id, user_id, level) VALUES (%s, %s, 'high_school')", (user_id, user_id))
         execute("INSERT INTO darsai_math_progress VALUES (%s, %s, 'high_school', 'algebra', 1, 1)", (user_id, user_id))
         miniapp.record_open(user_id, {"platform": "android", "total_ms": 900})
@@ -465,7 +476,8 @@ class PostgresTests(TelegramMocks):
         self.assertEqual(set(rows.values()), {0})
         self.assertEqual(execute("SELECT day FROM darsai_ai_usage WHERE user_id = 5"), [(ai._today(),)])
         self.assertTrue(all(self.rows_of(6).values()), "the other student keeps everything")
-        self.assertEqual(student.get_student(5), {"language": None, "level": None, "setup_done": False, "keyboard_version": 0})
+        self.assertEqual(student.get_student(5), {"language": None, "level": None, "setup_done": False, "keyboard_version": 0,
+                                                  "grade": None, "stream": None})
         # Their old progress can't come back: migration 1 never runs again, and its table is emptied too.
         main.init_databases()
         self.assertEqual(shared.get_mastery(5), {})
@@ -558,6 +570,70 @@ class PostgresTests(TelegramMocks):
         setup._current.clear()
         run(setup.keyboard_notice, text_update("hello"))
         self.assertNotIn(t("en", "keyboard.notice"), [c.args[1] for c in self.send_message.call_args_list])
+
+
+    # ---------------------------------------------------------------- Mini App step 5: topics by grade
+
+    def test_migration_4_on_a_database_at_version_3(self):
+        """Students, mastery and everything else from before stay as they were; the new columns start empty."""
+        with patch.object(migrations, "MIGRATIONS", migrations.MIGRATIONS[:3]):
+            main.init_databases()
+        self.assertEqual(migrations.schema_version(), 3)
+        # What the code before migration 4 stored (its own SQL: today's code needs the new columns).
+        execute("INSERT INTO darsai_student (user_id, language, level, setup_done, keyboard_version) VALUES (1, 'fa', 'university', TRUE, 1)")
+        execute("INSERT INTO darsai_mastery (user_id, level, topic, mastery, correct_count) VALUES (1, 'university', 'calculus', 0.3, 2)")
+        main.init_databases()
+        self.assertEqual(migrations.schema_version(), 4)
+        self.assertIn("darsai_topic_notify", self.tables())
+        self.assertEqual(student.get_student(1), {"language": "fa", "level": "university", "setup_done": True,
+                                                  "keyboard_version": 1, "grade": None, "stream": None})
+        self.assertEqual(shared.get_mastery(1)[("university", "calculus")],
+                         {"mastery": 0.3, "correct": 2, "wrong": 0, "recent": ""}, "the last five start empty")
+
+    def test_grade_and_stream_storage(self):
+        main.init_databases()
+        shared.set_user_grade(1, "g11-exp")
+        saved = student.get_student(1)
+        self.assertEqual((saved["grade"], saved["stream"], saved["level"]), ("g11", "exp", "high_school"))
+        self.assertEqual(shared.get_user_place(1, 1), "g11-exp")
+        shared.set_user_level(1, 1, "high_school")  # the same level: the grade stays
+        self.assertEqual(shared.get_user_place(1, 1), "g11-exp")
+        shared.set_user_level(1, 1, "university")  # another level (the old /level): the grade goes
+        saved = student.get_student(1)
+        self.assertEqual((saved["grade"], saved["stream"], saved["level"]), (None, None, "university"))
+        self.assertEqual(shared.get_user_place(1, 1), "university")
+        shared.set_user_grade(2, "uni")
+        student.finish_setup(2, 1)
+        student.finish_setup(1, 1)
+        student.finish_setup(3, 1)
+        shared.set_user_grade(3, "g12-math")
+        self.assertEqual(student.grade_summary(), {"none": 1, "uni": 1, "g12-math": 1})
+        self.assertEqual(student.grade_summary(exclude=[3]), {"none": 1, "uni": 1})
+
+    def test_the_last_five_answers(self):
+        main.init_databases()
+        outcomes = ["first_try", "missed", "second_try", "first_try", "first_try", "missed", "second_try"]
+        for outcome in outcomes:
+            shared.record_answer(1, "high_school", "quadratics", "easy", outcome)
+        entry = shared.get_mastery(1)[("high_school", "quadratics")]
+        self.assertEqual(entry["recent"], "sffms", "f m s f f m s: the last five, oldest first")
+        self.assertEqual((entry["correct"], entry["wrong"]), (5, 2))
+
+    def test_topic_notices(self):
+        main.init_databases()
+        notify.add_topic_notice(1, "parabola", "fa")
+        notify.add_topic_notice(1, "parabola", "en")  # again: nothing changes
+        notify.add_topic_notice(1, "limits_at_infinity", "fa")
+        notify.add_topic_notice(2, "parabola", "en")
+        notify.add_topic_notice(3, "radians", "en")
+        self.assertEqual(notify.topic_notices(1), {"parabola", "limits_at_infinity"})
+        self.assertEqual(execute("SELECT language FROM darsai_topic_notify WHERE user_id = 1 AND topic = 'parabola'"), [("fa",)])
+        self.assertEqual(notify.topic_notice_summary(), [("math", "parabola", 2), ("math", "limits_at_infinity", 1),
+                                                         ("math", "radians", 1)])
+        self.assertEqual(notify.topic_notice_summary(exclude=[2, 3], limit=1), [("math", "limits_at_infinity", 1)])
+        privacy.delete_student(1)
+        self.assertEqual(notify.topic_notices(1), set())
+        self.assertEqual(notify.topic_notices(2), {"parabola"})
 
 
 class NoDatabaseTests(unittest.TestCase):

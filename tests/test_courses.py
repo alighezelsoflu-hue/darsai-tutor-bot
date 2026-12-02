@@ -40,9 +40,10 @@ class CourseListTests(TelegramMocks):
         self.assertEqual(courses.EXAMS, ("konkur",))
 
     def test_math_tutor_prompt_is_unchanged(self):
-        prompt = math_tutor_prompt("high_school", "quadratics", "English")
+        """Without a grade and for a topic outside the curriculum map ("math", "solve"), as before courses."""
+        prompt = math_tutor_prompt("high_school", "algebra_review", "English")
         self.assertTrue(prompt.startswith(
-            "You are DarsAI, a specialized math tutor for students.\nStudent level: High School.\nTopic: quadratics.\n"
+            "You are DarsAI, a specialized math tutor for students.\nStudent level: High School.\nTopic: algebra_review.\n"
             "Respond in English.\n\nTeaching rules:\n1. Do not just give the final answer. Teach step by step.\n"
         ))
         self.assertIn("\n7. If a deterministic result is provided, do not change it; explain it.\n8. Write plain text only.", prompt)
@@ -330,12 +331,15 @@ class SetupTests(TelegramMocks):
         self.assertEqual(student.get_student(STUDENT)["language"], "fa")
         text = self.edit_text.call_args.args[0]
         self.assertTrue(text.startswith("قدم ۲ از ۳\n🎓 الان چی می‌خونی؟\n"))
+        # The nine grade choices, mirrored for Persian (the first on the right).
         self.assertEqual(labels(self.markup(self.edit_text.call_args)), [
-            ["متوسطه اول (هفتم تا نهم)"], ["دهم و یازدهم"], ["دوازدهم و کنکور"], ["دانشگاه"],
+            ["نهم", "هشتم", "هفتم"], ["دهم"], ["یازدهم تجربی", "یازدهم ریاضی"], ["دوازدهم تجربی", "دوازدهم ریاضی"],
+            ["دانشگاه"],
         ])
 
-        self.press(f"d1:{STUDENT}:su:v:pre_college")
+        self.press(f"d1:{STUDENT}:su:v:g12-math")
         self.assertEqual(get_user_level(STUDENT, STUDENT), "pre_college")
+        self.assertEqual((student.get_student(STUDENT)["grade"], student.get_student(STUDENT)["stream"]), ("g12", "math"))
         self.assertEqual(self.edit_text.call_args.args[0], "قدم ۳ از ۳\n📚 با کدوم درس شروع کنیم؟")
         rows = labels(self.markup(self.edit_text.call_args))
         self.assertEqual(rows[0], ["⚛️ فیزیک 🔜", "📐 ریاضی"])
@@ -349,7 +353,7 @@ class SetupTests(TelegramMocks):
         self.assertEqual(done.args[1], "✅ همه‌چی آماده‌ست! پایین صفحه، «🏠 منو» صفحه‌ی اصلی رو باز می‌کنه و «▶️ ادامه» تو رو می‌بره همون‌جا که بودی.")
         self.assertIsInstance(self.markup(done), ReplyKeyboardMarkup)
         self.assertEqual([b.text for b in self.markup(done).keyboard[0]], ["▶️ ادامه", "🏠 منو"])
-        self.assertTrue(hub.args[1].startswith("📐 ریاضی · دوازدهم و کنکور\n📊 تسلط"))
+        self.assertTrue(hub.args[1].startswith("📐 ریاضی · دوازدهم ریاضی\n📊 تسلط"))
 
         # A second tap on the old button: setup is done, so it only opens the course.
         self.send_message.reset_mock()
@@ -445,7 +449,8 @@ class KeyboardNoticeTests(TelegramMocks):
         with patch.object(main.telegram_app, "_initialized", True):
             asyncio.run(main.telegram_app.process_update(button_update(f"d1:{STUDENT}:c:math")))
         self.assertEqual(len(self.notices()), 1)
-        self.assertTrue(self.edit_text.call_args.args[0].startswith("📐 Math"), "the button still works")
+        # The button still works: a student from before grades gets the one-time grade question in its place.
+        self.assertTrue(self.edit_text.call_args.args[0].startswith("🎓 One quick question"))
 
     def test_a_failure_is_only_logged(self):
         self.old_student()
@@ -462,6 +467,7 @@ class SetupStorageTests(TelegramMocks):
         self.assertTrue(student.claim_keyboard_version(STUDENT, 1, only_set_up=False))
         self.assertTrue(student.finish_setup(STUDENT, 1))
         self.assertFalse(student.finish_setup(STUDENT, 1))
-        self.assertEqual(student.get_student(STUDENT), {"language": "en", "level": None, "setup_done": True, "keyboard_version": 1})
+        self.assertEqual(student.get_student(STUDENT), {"language": "en", "level": None, "setup_done": True, "keyboard_version": 1,
+                                                        "grade": None, "stream": None})
         self.assertFalse(student.claim_keyboard_version(STUDENT, 1))
         self.assertTrue(student.claim_keyboard_version(STUDENT, 2))

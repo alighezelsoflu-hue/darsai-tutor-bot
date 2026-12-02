@@ -10,6 +10,8 @@ def lesson() -> dict:
     return {
         "level": "middle_school",
         "topic": "linear_equations",
+        # What the lesson covers (the app's topic page): three short lines and the key formula.
+        "covers": {"key": "lesson.linear_equations.covers", "formula": "ax + b = c"},
         "intro": [
             ["lesson.linear_equations.idea", {}, ""],
             ["lesson.linear_equations.rule", {}, ""],

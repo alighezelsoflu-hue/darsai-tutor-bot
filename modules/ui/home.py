@@ -6,25 +6,25 @@ first (ui/setup.py).
 """
 
 import asyncio
-from typing import List, Tuple
-
-from typing import Optional
+from typing import List, Optional, Tuple
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update, WebAppInfo
 from telegram.ext import ContextTypes
 
 from config import BOT_NAME
 from modules.ai import clear_history
-from modules.i18n import LANGUAGE_NAMES, UI_LANGUAGES, level_label, local_digits
+from modules.i18n import LANGUAGE_NAMES, UI_LANGUAGES, local_digits
 from modules.input_mode import clear_input_mode
-from modules.math.shared import get_user_level, set_user_level
+from modules.math.curriculum import place_label
+from modules.math.grades import CHOICES
+from modules.math.shared import get_user_place, set_user_grade, set_user_level
 from modules.math.topics import LEVEL_ORDER
 from modules.miniapp import allowed
 from modules.student import get_student, set_language
 
-from . import setup
+from . import grade, setup
 from .core import Screen, menu_reply_keyboard
-from .courses import continue_target, course_grid
+from .courses import continue_target, course_grid, hub_view
 from .miniapp import app_url
 from .practice import topic_name
 
@@ -54,7 +54,11 @@ def home_keyboard(screen: Screen, continuing: bool, topic: str) -> InlineKeyboar
 
 
 async def home_view(screen: Screen, hint: bool = False) -> Tuple[str, InlineKeyboardMarkup]:
-    level = await asyncio.to_thread(get_user_level, screen.chat_id, screen.user_id)
+    """Home, or for a set-up student without a grade, the one-time grade question first (ui/grade.py)."""
+    student = await asyncio.to_thread(get_student, screen.user_id)
+    if grade.needed(screen, student):
+        return grade.question_view(screen, grade.HOME)
+    place = await asyncio.to_thread(get_user_place, screen.chat_id, screen.user_id, student)
     continuing, _, topic = await continue_target(screen)
     parts: List[str] = []
     if hint:
@@ -63,7 +67,7 @@ async def home_view(screen: Screen, hint: bool = False) -> Tuple[str, InlineKeyb
         # In a group, say whose menu this is.
         parts.append(f"👤 {screen.user.first_name}")
     key = "home.text" if continuing else "home.text_new"
-    parts.append(screen.t(key, bot=BOT_NAME, level=level_label(screen.lang, level)))
+    parts.append(screen.t(key, bot=BOT_NAME, level=place_label(screen.lang, place)))
     return "\n\n".join(parts), home_keyboard(screen, continuing, topic)
 
 
@@ -98,14 +102,28 @@ async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
     await screen.send(text, markup)
 
 
+async def grade_route(screen: Screen, args: List[str]) -> None:
+    """gr:<choice>:<then>: the one-time grade question's answer, then the screen it stood in for."""
+    choice = args[0] if args else ""
+    if choice not in CHOICES:
+        await screen.answer(screen.t("toast.expired"))
+        return
+    await asyncio.to_thread(set_user_grade, screen.user_id, choice)
+    await screen.answer(screen.t("toast.saved"))
+    if args[1:2] == [grade.MATH_HUB]:
+        await screen.show(*await hub_view(screen, "math"))
+    else:
+        await screen.show(*await home_view(screen))
+
+
 # ------------------------------------------------------------
 # Settings
 # ------------------------------------------------------------
 
 async def show_settings(screen: Screen) -> None:
-    level = await asyncio.to_thread(get_user_level, screen.chat_id, screen.user_id)
+    place = await asyncio.to_thread(get_user_place, screen.chat_id, screen.user_id)
     s = screen
-    text = s.t("settings.text", language=LANGUAGE_NAMES[s.lang], level=level_label(s.lang, level))
+    text = s.t("settings.text", language=LANGUAGE_NAMES[s.lang], level=place_label(s.lang, place))
     markup = s.keyboard([
         [s.button(s.t("btn.language"), "set", "lang"), s.button(s.t("btn.level"), "set", "lvl")],
         [s.button(s.t("btn.clear_memory"), "set", "clr")],
@@ -125,14 +143,10 @@ async def show_language_picker(screen: Screen) -> None:
 
 
 async def show_level_picker(screen: Screen) -> None:
+    """🎓 Grade: the nine grade choices (ui/grade.py)."""
     s = screen
-    current = await asyncio.to_thread(get_user_level, s.chat_id, s.user_id)
-    buttons = [
-        s.button(level_label(s.lang, level) + (" ✓" if level == current else ""), "set", "lvl", level)
-        for level in LEVEL_ORDER
-    ]
-    # One per row: some level names are too long for half a phone screen.
-    rows = [[button] for button in buttons]
+    current = await asyncio.to_thread(get_user_place, s.chat_id, s.user_id)
+    rows = grade.grade_rows(s, "set", "lvl", current=current)
     rows.append([s.button(s.t("btn.back_settings"), "set")])
     await s.show(s.t("level.text"), s.keyboard(rows))
 
@@ -161,7 +175,7 @@ async def clear_memory(screen: Screen) -> None:
 
 
 async def settings_route(screen: Screen, args: List[str]) -> None:
-    """Routes: set | set:lang[:<code>] | set:lvl[:<level>] | set:clr[:y]"""
+    """Routes: set | set:lang[:<code>] | set:lvl[:<grade choice>, or an old button's <level>] | set:clr[:y]"""
     action = args[0] if args else ""
     choice = args[1] if len(args) > 1 else ""
     if action == "lang":
@@ -170,8 +184,11 @@ async def settings_route(screen: Screen, args: List[str]) -> None:
         else:
             await show_language_picker(screen)
     elif action == "lvl":
-        if choice in LEVEL_ORDER:
-            await asyncio.to_thread(set_user_level, screen.chat_id, screen.user_id, choice)
+        if choice in CHOICES or choice in LEVEL_ORDER:
+            if choice in CHOICES:
+                await asyncio.to_thread(set_user_grade, screen.user_id, choice)
+            else:  # a button from before grades (e.g. the old math_level:<level>)
+                await asyncio.to_thread(set_user_level, screen.chat_id, screen.user_id, choice)
             await screen.answer(screen.t("toast.saved"))
             await show_settings(screen)
         else:

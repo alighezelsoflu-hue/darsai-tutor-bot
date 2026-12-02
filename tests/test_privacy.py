@@ -97,7 +97,7 @@ class DeleteTests(TelegramMocks):
     def use_everything(self, user_id):
         run(stats.track_activity, text_update("/start insta", user_id=user_id))
         run(home.start_command, text_update("/start", user_id=user_id))
-        for route in ("su:l:fa", "su:v:middle_school", "su:c:math"):
+        for route in ("su:l:fa", "su:v:g8", "su:c:math"):
             self.press(f"d1:{{u}}:{route}", user_id=user_id)
         self.press("d1:{u}:c:math:prac:n:linear_equations", user_id=user_id)
         question = shared.ACTIVE_QUESTION_FALLBACK[(user_id, user_id)]
@@ -110,6 +110,7 @@ class DeleteTests(TelegramMocks):
         self.press("d1:{u}:c:math:solve", user_id=user_id)  # an input mode
         self.press("d1:{u}:prem:a:photo:m", user_id=user_id)
         self.press("d1:{u}:c:physics:n", user_id=user_id)
+        notify.add_topic_notice(user_id, "parabola", "fa")  # 🔔 a topic's practice (the app's chapter screen)
         miniapp.record_open(user_id, {"platform": "android", "total_ms": 900})  # the Mini App test
 
     def stores_of(self, user_id):

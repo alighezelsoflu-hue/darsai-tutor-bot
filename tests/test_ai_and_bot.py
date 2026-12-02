@@ -12,7 +12,7 @@ import main
 from config import WEBHOOK_SECRET_TOKEN
 from modules import ai
 from modules.common import split_message
-from modules.math.math import MATH_MEMORY_TOPICS
+from modules.math.curriculum import MEMORY_TOPICS
 
 
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
@@ -101,7 +101,8 @@ class AIMemoryTests(unittest.TestCase):
         ai.save_exchange(1, 2, "general", "hi", "hello")
         ai.save_exchange(1, 2, "quadratics", "q", "a")
         ai.save_exchange(1, 2, "linear_equations", "q", "a")
-        self.assertEqual(ai.clear_history(1, 2, MATH_MEMORY_TOPICS), 4)
+        ai.save_exchange(1, 2, "parabola", "q", "a")  # a topic without practice (Mini App step 5)
+        self.assertEqual(ai.clear_history(1, 2, MEMORY_TOPICS), 6)
         self.assertEqual(len(ai.load_history(1, 2, "general")), 2)
         self.assertEqual(ai.clear_history(1, 2, all_topics=True), 2)
 

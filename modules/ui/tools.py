@@ -31,7 +31,7 @@ from modules.i18n import local_digits, t
 from modules.input_mode import change_input_mode, claim_last_result, get_input_mode, set_input_mode
 from modules.math.plot import create_plot, parse_plot_input
 from modules.math.prompts import math_tutor_prompt
-from modules.math.shared import get_user_level, strip_invisible
+from modules.math.shared import get_user_place, place_level, strip_invisible
 from modules.math.solve_result import SOLVE_EXAMPLES, explain_question, solve_result
 from modules.math.topics import TOPIC_LEVEL
 
@@ -164,14 +164,15 @@ async def run_example(screen: Screen, mode: str, index: str) -> None:
 
 async def ask_tutor(screen: Screen, topic: str, question: str, prompt_topic: str) -> Optional[str]:
     """The tutor's answer, or None after telling the student why there is none."""
-    level = await asyncio.to_thread(get_user_level, screen.chat_id, screen.user_id)
+    place = await asyncio.to_thread(get_user_place, screen.chat_id, screen.user_id)
+    level = place_level(place)
     try:
         return await ask_ai_with_memory(
             chat_id=screen.chat_id,
             user_id=screen.user_id,
             topic=topic,
             user_prompt=question,
-            system_prompt=math_tutor_prompt(level, prompt_topic, LANGUAGES[screen.lang]),
+            system_prompt=math_tutor_prompt(level, prompt_topic, LANGUAGES[screen.lang], place),
             max_tokens=1000,
             temperature=0.22,
             typing=screen.typing,  # "typing…" until the answer is there
@@ -196,11 +197,8 @@ async def tutor_text(screen: Screen, state: Dict, text: str) -> None:
 
 async def tutor_route(screen: Screen, args: List[str]) -> None:
     topic = args[0] if args and args[0] in TOPIC_LEVEL else ""
-    if topic:
-        place = where(screen, TOPIC_LEVEL[topic], topic)
-    else:
-        place = where(screen, await asyncio.to_thread(get_user_level, screen.chat_id, screen.user_id))
-    await start_mode(screen, "tutor", screen.t("tutor.text", where=place), topic)
+    place = await asyncio.to_thread(get_user_place, screen.chat_id, screen.user_id)
+    await start_mode(screen, "tutor", screen.t("tutor.text", where=where(screen, place, topic or None)), topic)
 
 
 # ------------------------------------------------------------

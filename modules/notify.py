@@ -8,7 +8,7 @@ All functions are blocking. Call them with asyncio.to_thread.
 
 import threading
 import time
-from typing import Dict, Iterable, Set, Tuple
+from typing import Dict, Iterable, List, Set, Tuple
 
 from modules.courses import COMING_SOON
 from modules.db import connection, db_configured
@@ -81,3 +81,56 @@ def notice_summary(exclude: Iterable[int] = ()) -> Dict:
             courses[course] = courses.get(course, 0) + 1
         students = len({uid for uid, _ in keys})
     return {"students": students, "courses": {course: courses.get(course, 0) for course in COMING_SOON}}
+
+
+# ------------------------------------------------------------
+# 🔔 Notify me for a topic's practice (Mini App step 5)
+# ------------------------------------------------------------
+# A topic without practice questions yet (modules/math/curriculum.py) offers «خبرم کن»: one row per student, course
+# and topic in darsai_topic_notify, with the student's language for the announcement. Like the course notice it
+# isn't undone; 🗑 Delete my data removes it. The caller checks the topic (modules/app_math.py).
+
+# {(user_id, course, topic): {"language", "created_at"}}
+_TOPIC_FALLBACK: Dict[Tuple[int, str, str], Dict] = {}
+
+
+def add_topic_notice(user_id: int, topic: str, language: str, course: str = "math") -> None:
+    """Save that the student wants to hear when the topic's practice is ready. Doing it again changes nothing."""
+    if db_configured():
+        with connection() as conn, conn.cursor() as cur:
+            cur.execute("""
+                INSERT INTO darsai_topic_notify (user_id, course, topic, language) VALUES (%s, %s, %s, %s)
+                ON CONFLICT (user_id, course, topic) DO NOTHING
+            """, (user_id, course, topic, language))
+        return
+    with _LOCK:
+        _TOPIC_FALLBACK.setdefault((user_id, course, topic), {"language": language, "created_at": time.time()})
+
+
+def topic_notices(user_id: int, course: str = "math") -> Set[str]:
+    """Every topic of the course the student asked to hear about."""
+    if db_configured():
+        with connection() as conn, conn.cursor() as cur:
+            cur.execute("SELECT topic FROM darsai_topic_notify WHERE user_id=%s AND course=%s", (user_id, course))
+            return {row[0] for row in cur.fetchall()}
+    with _LOCK:
+        return {topic for (uid, c, topic) in _TOPIC_FALLBACK if uid == user_id and c == course}
+
+
+def topic_notice_summary(exclude: Iterable[int] = (), limit: int = 10) -> List[Tuple[str, str, int]]:
+    """/stats: the topics with the most requests, [(course, topic, students)], most first (ties: by name)."""
+    exclude = sorted(set(exclude))
+    if db_configured():
+        with connection() as conn, conn.cursor() as cur:
+            cur.execute("""
+                SELECT course, topic, COUNT(*) FROM darsai_topic_notify
+                WHERE user_id <> ALL(%s::bigint[]) GROUP BY course, topic ORDER BY COUNT(*) DESC, course, topic LIMIT %s
+            """, (exclude, limit))
+            return [(course, topic, count) for course, topic, count in cur.fetchall()]
+    counts: Dict[Tuple[str, str], int] = {}
+    with _LOCK:
+        for uid, course, topic in _TOPIC_FALLBACK:
+            if uid not in exclude:
+                counts[(course, topic)] = counts.get((course, topic), 0) + 1
+    ranked = sorted(counts.items(), key=lambda item: (-item[1], item[0]))
+    return [(course, topic, count) for (course, topic), count in ranked[:limit]]

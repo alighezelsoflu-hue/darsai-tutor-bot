@@ -100,28 +100,8 @@ class RoomTests(AppTestCase):
     def get(self, path, user_id=STUDENT, language="en"):
         return self.client.get(path, headers=self.headers(user_id, language))
 
-    def test_the_math_room(self):
-        shared.record_answer(STUDENT, "high_school", "algebra", "easy", "first_try")
-        room = self.get("/api/me/math").json()
-        self.assertEqual((room["lang"], room["title"]), ("en", "📐 Math"))
-        self.assertEqual(room["level"], {"id": "high_school", "label": "🎓 Grades 10–11"})
-        self.assertEqual(room["suggested"]["topic"], "quadratics", "the weakest topic, like the chat's hub")
-        self.assertEqual(room["suggested"], {"topic": "quadratics", "title": "⭐ Suggested next", "name": "Quadratic equations",
-                                             "difficulty": "🟢 Easy", "difficulty_id": "easy",
-                                             "button": "▶️ Practice: Quadratic equations"})
-        self.assertEqual([tile["id"] for tile in room["tiles"]], ["learn", "practice", "tutor", "solve", "plot", "konkur"])
-        self.assertEqual(room["tiles"][2], {"id": "tutor", "label": "🧑‍🏫 Ask the tutor", "note": "Explains it step by step"})
-        self.assertEqual(room["topics"][0], {"id": "algebra", "name": "Equations with brackets", "percent": 18,
-                                             "detail": "18% · ✅ 1 · ❌ 0"})
-        self.assertEqual(room["topics"][1]["detail"], "Not started yet")
-        notify.add_notice(STUDENT, "konkur", "en")
-        self.assertEqual(self.get("/api/me/math").json()["tiles"][-1]["note"], t("en", "soon.saved"))
-
-    def test_in_persian_and_for_testers_only(self):
-        student.set_language(STUDENT, "fa")
-        room = self.get("/api/me/math").json()
-        self.assertEqual(room["title"], "📐 ریاضی")
-        self.assertEqual(room["topics"][0]["detail"], "هنوز شروع نکردی")
+    def test_testers_only(self):
+        """The room's own tests are in tests/test_topics_by_grade.py."""
         self.assertEqual(self.get("/api/me/math", OUTSIDER).status_code, 403)
         self.assertEqual(self.client.get("/api/me/math").status_code, 401)
         for path in ("open", "new", "answer", "hint", "solution"):
@@ -157,7 +137,8 @@ class PracticeApiTests(AppTestCase):
         for key, params, formula in saved["steps"]:
             self.assertNotIn(app_math.formula_text("en", formula), response)
         self.assertEqual((question["tries"], question["hints"], question["notice"]), ("2 tries", [], None))
-        self.assertEqual(question["where"], "Math · University › Derivatives")
+        # The first line names the student's place (here no grade yet: their level), and the topic.
+        self.assertEqual(question["where"], "Math · Grades 10–11 › Rules of differentiation")
 
     def test_opening_a_topic_continues_its_unfinished_question(self):
         first = self.open("quadratics")

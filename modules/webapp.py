@@ -6,12 +6,16 @@
     GET  /app/fonts/<file>    the Persian font (Vazirmatn, with its licence OFL.txt), cached for a year
     GET  /api/me              everything the app's five tabs show (modules/app_views.py); notes the student as active
     GET  /api/me/progress     the student's progress (step 1's page)
-    POST /api/me/settings     👤 Profile: {"name": "language" | "level", "value": …}
+    POST /api/me/settings     👤 Profile: {"name": "language" | "grade" ("level" from older pages), "value": …}
     POST /api/me/premium      💎 Premium: {"choice": …, "picked": true | false}
     POST /api/me/notify       🔔 Notify me: {"course": …}
     POST /api/me/delete       🗑 Delete my data: {"confirm": true}
     POST /api/me/setup        the welcome's last answer: {"course"} (setup is done; a 🔜 course saves 🔔 Notify me)
-    GET  /api/me/math         📐 the Math room (also the Learn and Practice lists) (modules/app_math.py)
+    GET  /api/me/math?book=   📐 the Math room: a book's chapters, the grade strip (modules/app_math.py)
+    GET  /api/me/math/chapter/<chapter>?focus=   a chapter's topics
+    GET  /api/me/math/topic/<topic>?chapter=     a topic with practice: mastery, the last five, the lesson, after it
+    GET  /api/me/math/search                     🔎 the search index, once (ETag)
+    POST /api/me/math/notify  {"topic", "chapter"}: 🔔 Notify me for a topic without practice yet
     GET  /api/me/math/lesson/<topic>        📘 a lesson
     POST /api/me/math/practice/open         ✍️ a topic's practice: {"topic"}: the unfinished question in it, else a new one
     POST /api/me/math/practice/new          a new question: {"topic", "mode": "a" | "e" | "m" | "h"}
@@ -354,19 +358,56 @@ async def ping(request: Request, student: Dict = Depends(api_student("read", app
 # /api/me/math: 📐 the Math room, 📘 Learn and ✍️ Practice (modules/app_math.py)
 # ------------------------------------------------------------
 
-async def math_response(function, *args) -> JSONResponse:
+async def math_response_payload(function, *args) -> Dict:
     try:
-        payload = await asyncio.to_thread(function, *args)
+        return await asyncio.to_thread(function, *args)
     except BadChange as error:
         raise HTTPException(status_code=400, detail=str(error))
     except QuestionOver:
         raise HTTPException(status_code=409, detail="over")
-    return JSONResponse(payload, headers=HEADERS)
+
+
+async def math_response(function, *args) -> JSONResponse:
+    return JSONResponse(await math_response_payload(function, *args), headers=HEADERS)
 
 
 @router.get("/api/me/math")
-async def math_room(student: Dict = Depends(api_student("read"))) -> JSONResponse:
-    return await math_response(app_math.room_payload, student["user_id"], student["language_code"])
+async def math_room(book: str = "", student: Dict = Depends(api_student("read"))) -> JSONResponse:
+    """T1: a book's chapters (by default the student's own book), with the grade strip."""
+    return await math_response(app_math.room_payload, student["user_id"], student["language_code"], book)
+
+
+@router.get("/api/me/math/chapter/{chapter}")
+async def math_chapter(chapter: str, focus: str = "", student: Dict = Depends(api_student("read"))) -> JSONResponse:
+    """T2: a chapter's topics (focus: a topic to highlight, from search)."""
+    return await math_response(app_math.chapter_payload, student["user_id"], student["language_code"], chapter, focus)
+
+
+@router.get("/api/me/math/topic/{topic}")
+async def math_topic(topic: str, chapter: str = "", student: Dict = Depends(api_student("read"))) -> JSONResponse:
+    """T3: a topic with practice (chapter: the place it was opened from)."""
+    return await math_response(app_math.topic_payload, student["user_id"], student["language_code"], topic, chapter)
+
+
+@router.get("/api/me/math/search")
+async def math_search(request: Request, student: Dict = Depends(api_student("read"))) -> Response:
+    """T4: the whole search index in the student's language, once (the page searches as the student types). It
+    only changes with the map, the language or the student's grade, so an unchanged one answers 304."""
+    index = await math_response_payload(app_math.search_payload, student["user_id"], student["language_code"])
+    body = json.dumps(index, ensure_ascii=False, separators=(",", ":")).encode()
+    tag = '"' + hashlib.sha256(body).hexdigest()[:16] + '"'
+    headers = dict(HEADERS, ETag=tag)
+    if request.headers.get("if-none-match") == tag:
+        return Response(status_code=304, headers=headers)
+    return Response(body, media_type="application/json", headers=headers)
+
+
+@router.post("/api/me/math/notify")
+async def math_notify(request: Request, student: Dict = Depends(api_student("write"))) -> JSONResponse:
+    """🔔 Notify me for a topic without practice yet ({topic, chapter}); answers with the chapter."""
+    payload = await read_json(request, MAX_CHANGE_BYTES)
+    return await math_response(app_math.notify_topic, student["user_id"], student["language_code"],
+                               text_value(payload, "topic"), text_value(payload, "chapter"))
 
 
 @router.get("/api/me/math/lesson/{topic}")

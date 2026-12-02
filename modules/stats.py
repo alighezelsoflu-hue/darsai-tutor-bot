@@ -29,6 +29,8 @@ from modules.courses import COURSES
 from modules.db import connection, db_configured
 from modules.i18n import t
 from modules.math import shared
+from modules.math.curriculum import choice_name, topic_name
+from modules.math.grades import CHOICES
 
 logger = logging.getLogger(__name__)
 
@@ -114,6 +116,8 @@ def collect_stats(today: date, admins=ADMIN_USER_IDS) -> Dict:
         "today": today, "week": week, "limit": limit, "admins": len(admins),
         "waitlist": premium.waitlist_summary(exclude=admins),
         "notify": notify.notice_summary(exclude=admins),
+        "grades": student.grade_summary(exclude=admins),
+        "topic_notify": notify.topic_notice_summary(exclude=admins),
         "miniapp": miniapp.ping_summary(today, exclude=admins),
     }
     if db_configured():
@@ -303,6 +307,14 @@ def format_stats(stats: Dict) -> str:
         f"{COURSES[course].emoji} {COURSES[course].name('en')}: {count:,}"
         for course, count in stats["notify"]["courses"].items()
     ]
+    grades = stats.get("grades") or {}
+    lines += ["", "🎓 Set-up students by grade",
+              " · ".join(f"{choice_name('en', choice)}: {grades.get(choice, 0):,}" for choice in CHOICES)
+              + f" · Not answered yet: {grades.get('none', 0):,}"]
+    wanted = stats.get("topic_notify") or []
+    if wanted:
+        lines += ["", "🔔 Practice most wanted (Notify me on a topic)"]
+        lines += [f"{topic_name('en', topic)} ({course}): {count:,}" for course, topic, count in wanted]
     app = stats.get("miniapp")
     if app:
         def opens(numbers: Dict) -> str:

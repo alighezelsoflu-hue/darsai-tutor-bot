@@ -5,7 +5,7 @@ import unittest
 from fractions import Fraction
 
 from modules.i18n import STRINGS
-from modules.math import shared
+from modules.math import curriculum, shared
 from modules.math.high_school import algebra, quadratics
 from modules.math.middle_school import equations
 from modules.math.pre_college import precalculus
@@ -238,7 +238,9 @@ class PracticeGeneratorTests(unittest.TestCase):
         self.assertEqual(len(TOPIC_LEVEL), len(TOPIC_MODULES))
         self.assertEqual(set(MATH_MEMORY_TOPICS), {"math"} | set(TOPIC_LEVEL))
         for topic in TOPIC_LEVEL:
-            self.assertIn(f"topic.{topic}", STRINGS["en"])
+            # Their names are in the curriculum map now (modules/math/curriculum.py), in both languages.
+            self.assertNotIn(f"topic.{topic}", STRINGS["en"])
+            self.assertTrue(all(curriculum.TOPICS[topic].names[lang] for lang in ("en", "fa")))
 
 
 class LessonTests(unittest.TestCase):
@@ -300,7 +302,7 @@ class MasteryTests(unittest.TestCase):
         record_answer(7, "high_school", "algebra", "hard", "first_try")
         mastery = get_mastery(42)
         self.assertEqual(list(mastery), [("high_school", "quadratics"), ("high_school", "algebra")])
-        self.assertEqual(mastery[("high_school", "algebra")], {"mastery": after, "correct": 1, "wrong": 0})
+        self.assertEqual(mastery[("high_school", "algebra")], {"mastery": after, "correct": 1, "wrong": 0, "recent": "f"})
         self.assertEqual(mastery[("high_school", "quadratics")]["wrong"], 1)
         self.assertIn("algebra: 1 correct, 0 wrong, mastery 18%", progress_report(42))
         self.assertIn("No math progress yet", progress_report(99))
