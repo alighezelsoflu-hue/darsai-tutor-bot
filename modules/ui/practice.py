@@ -7,6 +7,8 @@ Routes (after "c:math:prac" in the callback data; plain "prac" from older button
     prac                       the practice topics of the student's grade (or level), with their mastery
     prac:n:<topic>[:<mode>]    a new question. Mode "a" (default) follows mastery; e, m, h pin a difficulty.
     prac:s:<question id>       show the solution. Counts as a missed question.
+    prac:o:<question id>:<i>   a multiple-choice question's option i (one try).
+Admins also get the demonstration questions of each kind (modules/math/demo.py, /demo).
 ▶️ Continue (ui/courses.py) reopens the active question with reopen_question().
 
 In private chats typed text is the answer (unless a tool such as Solve is open, see typed.py).
@@ -18,13 +20,17 @@ The rules (difficulty, tries, counting a result once) are in modules/math/practi
 import asyncio
 from typing import Dict, List, Optional
 
-from telegram import InlineKeyboardButton, InlineKeyboardMarkup
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
+from telegram.ext import ContextTypes
 
 from modules.courses import COURSES
 from modules.i18n import is_rtl, local_digits, t
 from modules.input_mode import clear_input_mode
-from modules.math import curriculum
+import config
+from modules.admin import admin_command
+from modules.math import answers, curriculum
 from modules.math import practice_flow as flow
+from modules.math.demo import DEMO_MODULES
 from modules.math.practice_flow import (  # noqa: F401 (also used as practice.AUTO etc. by the old commands)
     AUTO,
     DIFFICULTY_MODE,
@@ -36,7 +42,6 @@ from modules.math.practice_flow import (  # noqa: F401 (also used as practice.AU
 )
 from modules.math.shared import (
     DIFFICULTIES,
-    answer_count,
     get_active_question,
     get_mastery,
     change_active_question,
@@ -127,7 +132,32 @@ def question_text(screen: Screen, question: Dict) -> str:
         difficulty=screen.t(f"difficulty.{question['difficulty']}"),
     )
     prompt = screen.t(f"prompt.{question['prompt']}")
-    return f"{owner_line(screen)}{header}\n\n{prompt}\n{formulas(screen, question['formula'])}"
+    text = f"{owner_line(screen)}{header}\n\n{prompt}\n{formulas(screen, question['formula'])}"
+    if answers.kind_of(question) == "choice" and not any("figure" in option for option in question["options"]):
+        # Each option on its own lines: its label, then its formula (the graphs' options are in the picture).
+        for index, option in enumerate(question["options"]):
+            text += f"\n{answers.letter(screen.lang, index)}) " + option_text(screen, option)
+    return text
+
+
+def option_text(screen: Screen, option: Dict) -> str:
+    if "formula" in option:
+        return "\n" + formulas(screen, [option["formula"]])
+    key, params = option["text"]
+    return screen.t(key, **params)
+
+
+def has_figure(question: Dict) -> bool:
+    return "figure" in question or any("figure" in option for option in question.get("options", []))
+
+
+def figure_picture(screen: Screen, question: Dict):
+    """The question's picture for the chat (a PNG): its figure, or its four options' graphs with their labels."""
+    from modules.math import figure_png, figures  # Pillow only when a figure is sent
+    if "figure" in question:
+        return figure_png.png(figures.shapes(question["figure"]))
+    labels = answers.LATIN["fa" if screen.lang == "fa" else "en"]
+    return figure_png.grid([figures.shapes(option["figure"]) for option in question["options"]], labels)
 
 
 def two_answers_hint(screen: Screen) -> str:
@@ -167,13 +197,18 @@ def mastery_text(screen: Screen, question: Dict, before: float, after: float) ->
 
 def question_keyboard(screen: Screen, question: Dict) -> InlineKeyboardMarkup:
     s = screen
-    return s.keyboard([
+    rows = []
+    if answers.kind_of(question) == "choice":
+        rows.append([s.button(answers.letter(s.lang, index), *MATH, "prac", "o", question["id"], str(index))
+                     for index in range(len(question["options"]))])
+    rows += [
         [
             s.button(s.t("btn.show_solution"), *MATH, "prac", "s", question["id"]),
             s.button(s.t("btn.skip"), *MATH, "prac", "n", question["topic"], question["mode"]),
         ],
         [s.button(s.t("btn.topics"), *MATH, "prac"), back_button(s)],
-    ])
+    ]
+    return s.keyboard(rows)
 
 
 def solution_keyboard(screen: Screen, question: Dict) -> InlineKeyboardMarkup:
@@ -221,22 +256,58 @@ async def show_topics(screen: Screen) -> None:
     await screen.show("\n".join(lines), screen.keyboard(rows))
 
 
+def format_hint(screen: Screen, question: Dict) -> str:
+    """How to write the answer of a question of a new kind, with a copyable example ("" for today's kind)."""
+    hint = question.get("format") or answers.kind_of(question)
+    if hint == "value":
+        return ""
+    return screen.t(f"practice.format.{hint}") + "\n" + formulas(screen, [flow.answer_example(question)], copy=True)
+
+
 def question_screen(screen: Screen, question: Dict) -> str:
     """The question with what to do next (a second try says "new answer")."""
+    if answers.kind_of(question) == "choice":
+        return f"{question_text(screen, question)}\n\n{screen.t('practice.pick')}"
     if screen.private:
         key = "practice.type_again" if question.get("attempts") else "practice.type_answer"
     else:
         key = "practice.reply_again" if question.get("attempts") else "practice.reply_answer"
     instructions = screen.t(key)
-    if answer_count(question["answer"]) > 1:
+    if answers.count(question) > 1:
         instructions += "\n" + two_answers_hint(screen)
+    hint = format_hint(screen, question)
+    if hint:
+        instructions += "\n" + hint
     return f"{question_text(screen, question)}\n\n{instructions}"
+
+
+def choice_feedback(screen: Screen, question: Dict) -> str:
+    """A multiple-choice result: the right option, and why the picked one was wrong."""
+    right = int(question["answer"])
+    lines = [screen.t("practice.right_option", option=answers.letter(screen.lang, right))]
+    picked = question.get("picked")
+    if picked is not None and picked != right and question["options"][picked].get("why"):
+        key, params = question["options"][picked]["why"]
+        lines.append(screen.t("practice.your_option", option=answers.letter(screen.lang, picked), why=screen.t(key, **params)))
+    return "\n".join(lines)
+
+
+async def show_question(screen: Screen, question: Dict) -> int:
+    """Show a question (replacing the pressed message when it can). A question with a figure goes out as a photo with
+    the question as its caption. Returns the id of the message that shows it."""
+    text, markup = question_screen(screen, question), question_keyboard(screen, question)
+    if has_figure(question):
+        picture = await asyncio.to_thread(figure_picture, screen, question)
+        sent = await screen.send_photo(picture, text, markup)
+        await screen.answer()
+        return sent.message_id
+    return await screen.show(text, markup)
 
 
 async def new_question(screen: Screen, topic: str, mode: str = AUTO) -> None:
     """Show a new question (replacing the pressed message) and make it the student's active question."""
     question = await asyncio.to_thread(flow.make_question, screen.user_id, topic, mode)
-    message_id = await screen.show(question_screen(screen, question), question_keyboard(screen, question))
+    message_id = await show_question(screen, question)
     # In groups only replies to these messages count as answers.
     question["message_ids"] = [message_id] if message_id is not None else []
     # Typed text answers this question now, even if a tool (tutor, Solve, Plot) was open.
@@ -245,7 +316,7 @@ async def new_question(screen: Screen, topic: str, mode: str = AUTO) -> None:
 
 async def reopen_question(screen: Screen, question: Dict) -> None:
     """▶️ Continue: show the student's unfinished question again, with the tries they have left."""
-    message_id = await screen.show(question_screen(screen, question), question_keyboard(screen, question))
+    message_id = await show_question(screen, question)
     # Typed text answers it again, even if a tool was open.
     await asyncio.to_thread(clear_input_mode, screen.chat_id, screen.user_id)
     if message_id in question.get("message_ids", []):
@@ -262,7 +333,15 @@ async def finish(screen: Screen, question: Dict, outcome: str, from_button: bool
         await screen.answer(screen.t("toast.question_over"))
         return
     before, after = counted
-    first = question_text(screen, question) if from_button else screen.t(HEADLINES[outcome])
+    choice = answers.kind_of(question) == "choice"
+    # A right multiple-choice answer counts like a second try, but it was right the first time: "✅ Correct!".
+    headline = screen.t("practice.correct" if choice and outcome != flow.MISSED else HEADLINES[outcome])
+    if from_button and not choice:
+        first = question_text(screen, question)
+    elif choice:
+        first = headline + "\n" + choice_feedback(screen, question)
+    else:
+        first = headline
     text = f"{first}\n\n{solution_text(screen, question)}\n\n{mastery_text(screen, question, before, after)}"
     pressed = None
     if from_button:
@@ -283,12 +362,42 @@ async def show_solution(screen: Screen, question_id: str) -> None:
     await finish(screen, question, flow.MISSED, from_button=True)
 
 
+def may_practise(screen: Screen, topic: str) -> bool:
+    """A topic of the map with practice, or for an admin a demonstration question (demo.py)."""
+    return topic in TOPIC_LEVEL or (topic in DEMO_MODULES and screen.user_id in config.ADMIN_USER_IDS)
+
+
+async def pick_option(screen: Screen, question_id: str, index: str) -> None:
+    """A multiple-choice option pressed: one try, so it ends the question either way."""
+    question = await active_question(screen.chat_id, screen.user_id)
+    if not question or question.get("id") != question_id:
+        await screen.answer(screen.t("toast.question_over"))
+        return
+    verdict = flow.judge(question, index)
+    if verdict == flow.UNREADABLE:
+        await screen.answer(screen.t("toast.expired"))
+        return
+    question["picked"] = int(index)
+    await finish(screen, question, verdict, from_button=True)
+
+
+async def demo_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """/demo (admins, private chat): a question of each new kind, to try them before any grade's topics use them."""
+    if not admin_command(update, "demo"):
+        return
+    screen = await Screen.load(update, context)
+    rows = [[screen.button(curriculum.topic_name(screen.lang, topic), *MATH, "prac", "n", topic)] for topic in DEMO_MODULES]
+    await screen.send(screen.t("demo.title"), screen.keyboard(rows))
+
+
 async def practice_route(screen: Screen, args: List[str]) -> None:
     action = args[0] if args else ""
-    if action == "n" and len(args) > 1 and args[1] in TOPIC_LEVEL:
+    if action == "n" and len(args) > 1 and may_practise(screen, args[1]):
         await new_question(screen, args[1], args[2] if len(args) > 2 else AUTO)
     elif action == "s" and len(args) > 1:
         await show_solution(screen, args[1])
+    elif action == "o" and len(args) > 2:
+        await pick_option(screen, args[1], args[2])
     else:
         await show_topics(screen)
 
@@ -303,10 +412,20 @@ async def active_question(chat_id: int, user_id: int) -> Optional[Dict]:
 
 
 async def handle_answer(screen: Screen, question: Dict, text: str) -> None:
+    if answers.kind_of(question) == "choice":
+        # A typed option ("2", "B", «۲») is the same as its button.
+        index = answers.typed_choice(text)
+        if index is None:
+            sent = await screen.send(screen.t("practice.pick"), question_keyboard(screen, question))
+            await remember_message(screen, question, sent.message_id)
+            return
+        question["picked"] = int(index)
+        text = index
     verdict = flow.judge(question, text)
     if verdict == flow.UNREADABLE:
         # Not an attempt: the student gets told how to write an answer and keeps both tries.
-        hint = screen.t("practice.unreadable") + "\n" + formulas(screen, [answer_example(question)], copy=True)
+        hint = format_hint(screen, question) or (
+            screen.t("practice.unreadable") + "\n" + formulas(screen, [answer_example(question)], copy=True))
         sent = await screen.send(hint, solution_keyboard(screen, question))
         await remember_message(screen, question, sent.message_id)
         return
@@ -315,8 +434,8 @@ async def handle_answer(screen: Screen, question: Dict, text: str) -> None:
         return
     # One more try (counted together with the message that says so).
     lines = [screen.t("practice.try_again"), screen.t("practice.type_again" if screen.private else "practice.reply_again")]
-    expected = answer_count(question["answer"])
-    if expected > 1 and answer_count(text) != expected:
+    expected = answers.count(question)
+    if expected > 1 and answers.count({"answer": text}) != expected:
         lines.append(two_answers_hint(screen))
     sent = await screen.send("\n".join(lines), solution_keyboard(screen, question))
     saved = await asyncio.to_thread(flow.count_try, screen.chat_id, screen.user_id, question, sent.message_id)

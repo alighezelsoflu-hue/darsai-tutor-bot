@@ -6,6 +6,7 @@ Pure Python with no Telegram imports, so the button interface and the old comman
 from types import ModuleType
 from typing import Dict, List
 
+from .demo import DEMO_MODULES
 from .high_school import algebra as high_algebra
 from .high_school import quadratics as high_quadratics
 from .middle_school import equations as middle_equations
@@ -51,6 +52,13 @@ def canonical_topic(text: str) -> str:
 
 def topics_for_level(level: str) -> List[str]:
     return [topic for topic_level, topic in TOPIC_MODULES if topic_level == level]
+
+
+def generator(topic: str):
+    """A topic's generator (practice() and lesson()): a topic of TOPIC_MODULES, or an admin's demo (demo.py)."""
+    if topic in TOPIC_LEVEL:
+        return TOPIC_MODULES[(TOPIC_LEVEL[topic], topic)]
+    return DEMO_MODULES[topic]
 
 
 def get_topic_module(level: str, topic: str) -> ModuleType:

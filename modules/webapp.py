@@ -62,6 +62,7 @@ from modules.app_math import QuestionOver
 from modules.app_tools import TutorBusy
 from modules.activity import valid_source
 from modules.app_views import BadChange, language_of, progress_payload
+from modules.math.demo import DEMO_LESSONS
 from modules.math.topics import TOPIC_LEVEL
 from modules.i18n import STRINGS, UI_LANGUAGES, t
 from modules.miniapp import allowed, check_init_data, record_open
@@ -412,7 +413,7 @@ async def math_notify(request: Request, student: Dict = Depends(api_student("wri
 
 @router.get("/api/me/math/lesson/{topic}")
 async def math_lesson(topic: str, student: Dict = Depends(api_student("read"))) -> JSONResponse:
-    if topic not in TOPIC_LEVEL:
+    if topic not in TOPIC_LEVEL and topic not in DEMO_LESSONS:
         raise HTTPException(status_code=404, detail="No such topic.")
     return await math_response(app_math.lesson_payload, student["user_id"], student["language_code"], topic)
 

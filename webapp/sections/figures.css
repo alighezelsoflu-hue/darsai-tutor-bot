@@ -1,0 +1,11 @@
+/* Figures (sections/figures.js): graphs, triangles, circles, bar charts. Loaded with the section. */
+svg.fig { display: block; width: 100%; height: auto; max-width: 420px; margin: 0 auto; direction: ltr; }
+.fig-axis { stroke: var(--track); stroke-width: 1.5; }
+.fig-ink { fill: none; stroke: var(--text); stroke-width: 2; stroke-linejoin: round; }
+.fig-main { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+html.dark .fig-main { stroke: var(--soft-text); }
+.fig-dash { stroke-dasharray: 5 4; stroke-width: 1.5; }
+.fig-fill { fill: var(--soft); }
+.fig-dot { fill: var(--text); }
+.fig-label { fill: var(--text); font-size: 13px; font-weight: 700; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+.fig-tick { fill: var(--hint); font-size: 10px; }
