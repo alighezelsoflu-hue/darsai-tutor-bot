@@ -60,7 +60,7 @@ class PremiumTests(TelegramMocks):
             self.assertIn(expected, text)
         self.assertNotIn("Thanks", text)
         self.assertEqual(routes(markup), CHOICE_ROUTES + ["home"])
-        self.assertEqual(labels(markup)[0], "🎯 Konkur exam prep")
+        self.assertEqual(labels(markup)[0], "🎯 Entrance exam prep")
 
     def test_picks_are_saved_thanked_and_can_be_removed(self):
         self.press(f"d1:{STUDENT}:prem:a:photo:m")
@@ -324,7 +324,7 @@ class StatsTests(TelegramMocks):
         lines = self.ask().splitlines()
         # Only the tracker (mark_active) records first sightings: students 1 to 4, all today.
         self.assertEqual(after("🔗 New students"), "Today: 4 · Last 7 days: 4 · All time: 4")
-        for line in ("🎯 Konkur exam prep: 0", "🧑‍🏫 More tutor messages: 1", "📷 Photo solving: 2",
+        for line in ("🎯 Entrance exam prep: 0", "🧑‍🏫 More tutor messages: 1", "📷 Photo solving: 2",
                      "📊 Study plan and weekly report: 0", "🤖 AI course: 1"):
             self.assertIn(line, lines)
         self.assertNotIn("Counting by day started", text, "the daily table covers the whole week")

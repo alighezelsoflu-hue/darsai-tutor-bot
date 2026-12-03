@@ -8,6 +8,8 @@ A question is what a topic's practice() generator returns, plus:
     hints        💡 Hints shown so far (the Mini App): a right answer after one counts like a second try
     asked_at     when it was asked: after QUESTION_MAX_AGE_SECONDS it no longer counts
     message_ids  (the chat) the messages that show it
+    fp           its fingerprint (fingerprint()), so it isn't asked again soon: a new question avoids the last
+                 SEEN_KEPT (20) the student saw in the topic (step 6c). Not for the admins' demonstrations.
 
 It is the student's active question in one chat (keyed (chat_id, user_id); the Mini App's chat is the private one,
 chat_id = user_id), so the chat and the app share it.
@@ -15,6 +17,8 @@ chat_id = user_id), so the chat and the app share it.
 The functions that read or write storage are blocking: call them with asyncio.to_thread.
 """
 
+import hashlib
+import json
 import random
 import secrets
 import time
@@ -25,13 +29,14 @@ from modules.input_mode import clear_input_mode
 from . import answers
 from .demo import LEVEL as DEMO_LEVEL
 from .shared import (
+    FINGERPRINT_LENGTH,
     add_active_question_hint,
     change_active_question,
     clear_active_question,
-    get_mastery,
     recommended_difficulty,
     record_answer,
     save_active_question,
+    topic_state,
 )
 from .topics import TOPIC_LEVEL, generator
 
@@ -52,21 +57,59 @@ SECOND_TRY = "second_try"
 MISSED = "missed"
 FINAL = (FIRST_TRY, SECOND_TRY, MISSED)
 
+# A new question is drawn up to this many times to find one the student hasn't seen lately (step 6c).
+NEW_QUESTION_TRIES = 10
+# What the student sees of a question, so what makes two questions different (fingerprint()).
+SEEN_FIELDS = ("kind", "prompt", "formula", "figure", "unit", "format", "example")
+
 
 # ------------------------------------------------------------
 # A new question
 # ------------------------------------------------------------
 
+def fingerprint(question: Dict) -> str:
+    """A short fingerprint of what the student sees: the prompt (and its params), the formula, the figure, the
+    options as a set (their order is the shuffle's), the unit and the "how to write it" line. Not the answer or the
+    steps, which follow from the question. Two questions are "different" when their fingerprints are (the minimum
+    count of the content harness, and no repeats)."""
+    seen = {field: question[field] for field in SEEN_FIELDS if question.get(field) is not None}
+    if question.get("options"):
+        seen["options"] = sorted(json.dumps(option, sort_keys=True, ensure_ascii=False) for option in question["options"])
+    text = json.dumps(seen, sort_keys=True, ensure_ascii=False)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:FINGERPRINT_LENGTH]
+
+
+def fresh_question(module, difficulty: str, seen: List[str]) -> Dict:
+    """The generator's question, drawn up to NEW_QUESTION_TRIES times until it isn't one of seen (the last ones
+    the student saw, oldest first). If every draw was seen (a small bank), quietly the one seen longest ago."""
+    oldest = None
+    for _ in range(NEW_QUESTION_TRIES):
+        question = module.practice(difficulty)
+        question["fp"] = fingerprint(question)
+        if question["fp"] not in seen:
+            return question
+        last_seen = len(seen) - 1 - seen[::-1].index(question["fp"])
+        if oldest is None or last_seen < oldest[0]:
+            oldest = (last_seen, question)
+    return oldest[1]
+
+
 def make_question(user_id: int, topic: str, mode: str = AUTO) -> Dict:
-    """A new question in the topic. Mode "a" picks the difficulty from the student's mastery; e, m, h pin it.
-    A multiple-choice question's options are shuffled once, here, and stored in that order, so the chat, the app and
-    a reload show the same letters."""
+    """A new question in the topic, not one of the last 20 the student saw there (when the generator has more).
+    Mode "a" picks the difficulty from the student's mastery; e, m, h pin it. A multiple-choice question's options
+    are shuffled once, here, and stored in that order, so the chat, the app and a reload show the same letters.
+    One read: the topic's mastery row (its mastery and the questions seen)."""
     level = TOPIC_LEVEL.get(topic, DEMO_LEVEL)
+    demo = topic not in TOPIC_LEVEL  # the admins' demonstrations repeat by design and aren't remembered
+    mastery, seen = (0.0, []) if demo else topic_state(user_id, level, topic)
     difficulty = MODE_DIFFICULTY.get(mode)
     if difficulty is None:
         mode = AUTO
-        difficulty = recommended_difficulty(get_mastery(user_id).get((level, topic), {}).get("mastery", 0.0))
-    question = generator(topic).practice(difficulty)
+        difficulty = recommended_difficulty(mastery)
+    if demo:
+        question = generator(topic).practice(difficulty)
+    else:
+        question = fresh_question(generator(topic), difficulty, seen)
     if answers.kind_of(question) == "choice":
         right = question["options"][int(question["answer"])]
         random.shuffle(question["options"])
@@ -137,7 +180,8 @@ def finish(chat_id: int, user_id: int, question: Dict, outcome: str) -> Optional
     finished it a moment ago. It is removed first, so two answers at the same moment can't both count."""
     if not clear_active_question(chat_id, user_id, question["id"]):
         return None
-    return record_answer(user_id, question["level"], question["topic"], question["difficulty"], outcome)
+    return record_answer(user_id, question["level"], question["topic"], question["difficulty"], outcome,
+                         question.get("fp"))
 
 
 def next_difficulty(question: Dict, mastery_after: float) -> Optional[str]:

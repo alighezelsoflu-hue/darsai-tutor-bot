@@ -82,14 +82,14 @@ class HomeTests(ScreenTests):
             ["📐 Math", "⚛️ Physics 🔜"],
             ["🧪 Chemistry 🔜", "🧬 Biology 🔜"],
             ["🤖 AI course 🔜", "🔭 Astronomy 🔜"],
-            ["🎯 Konkur 🔜"],
+            ["🎯 Entrance Exam 🔜"],
             ["📊 Progress", "💎 Premium", "⚙️ Settings"],
         ])
         routes = math_routes(self.buttons(markup))
         self.assertEqual(routes["▶️ Start: Equations with brackets"], "cont")
         self.assertEqual(routes["📐 Math"], "c:math")
         self.assertEqual(routes["🧬 Biology 🔜"], "c:biology")
-        self.assertEqual(routes["🎯 Konkur 🔜"], "c:konkur")
+        self.assertEqual(routes["🎯 Entrance Exam 🔜"], "c:konkur")
 
     def test_persian_home(self):
         student.set_language(STUDENT, "fa")
@@ -126,7 +126,7 @@ class MathHubTests(ScreenTests):
         self.assertEqual(labels(markup), [
             ["▶️ Practice: Quadratic equations"],
             ["📘 Learn", "✍️ Practice"],
-            ["🎯 Konkur Math 🔜", "🧑‍🏫 Ask the tutor"],
+            ["🎯 Entrance exam: Math 🔜", "🧑‍🏫 Ask the tutor"],
             ["🧮 Solve", "📈 Plot"],
             ["🏠 Menu"],
         ])
@@ -134,7 +134,7 @@ class MathHubTests(ScreenTests):
         self.assertEqual(routes, {
             "▶️ Practice: Quadratic equations": "prac:n:quadratics",
             "📘 Learn": "learn", "✍️ Practice": "prac",
-            "🎯 Konkur Math 🔜": "konkur", "🧑‍🏫 Ask the tutor": "tutor",
+            "🎯 Entrance exam: Math 🔜": "konkur", "🧑‍🏫 Ask the tutor": "tutor",
             "🧮 Solve": "solve", "📈 Plot": "plot", "🏠 Menu": "home",
         })
         # Every Math route carries the course.
@@ -154,7 +154,7 @@ class MathHubTests(ScreenTests):
             "tutor": "🧑‍🏫 Ask the tutor · Math · Grades 10–11\n",
             "solve": "🧮 Solve · Math\nType an equation",
             "plot": "📈 Plot · Math\nType a function",
-            "konkur": "🎯 Konkur is coming soon\n",
+            "konkur": "🎯 Entrance exam prep is coming soon\n",
             "prac:n:quadratics": "✍️ Math › Quadratic equations · 🟢 Easy",
         }
         for route, start in expected.items():
@@ -210,7 +210,7 @@ class ComingSoonTests(ScreenTests):
     def test_konkur_math_has_back_to_math(self):
         self.press(f"d1:{STUDENT}:c:math:konkur")
         text, markup = self.shown()
-        self.assertTrue(text.startswith("🎯 Konkur is coming soon\nMini mock tests"))
+        self.assertTrue(text.startswith("🎯 Entrance exam prep is coming soon\nMini mock tests"))
         self.assertEqual(math_routes(self.buttons(markup)), {"🔔 Notify me": "konkur:n", "🔙 Math": "c:math"})
         self.press(f"d1:{STUDENT}:c:math:konkur:n")
         self.assertTrue(notify.wants_notice(STUDENT, "konkur"))
@@ -258,7 +258,7 @@ class ComingSoonTests(ScreenTests):
         text = stats.format_stats(stats.collect_stats(date(2026, 11, 22), admins={99}))
         self.assertIn(
             "🔔 Notify me (coming-soon courses): 2 students\n⚛️ Physics: 2\n🧪 Chemistry: 0\n🧬 Biology: 0\n"
-            "🤖 AI course: 1\n🔭 Astronomy: 0\n🎯 Konkur: 0", text)
+            "🤖 AI course: 1\n🔭 Astronomy: 0\n🎯 Entrance Exam: 0", text)
         self.assertNotIn("Astrology", text)
 
 

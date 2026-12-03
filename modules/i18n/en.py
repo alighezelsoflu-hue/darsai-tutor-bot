@@ -4,7 +4,7 @@ STRINGS = {
     # Levels
     "level.middle_school": "Grades 7–9",
     "level.high_school": "Grades 10–11",
-    "level.pre_college": "Grade 12 · Konkur",
+    "level.pre_college": "Grade 12 · Entrance exam",
     "level.university": "University",
 
     # /start and the home screen (the course picker)
@@ -26,12 +26,12 @@ STRINGS = {
     "hub.suggested": "⭐ Suggested next: {topic} ({difficulty})",
 
     # 🔜 Coming-soon screens: "soon.<course id>" for every course that isn't live
-    "soon.physics": "⚛️ Physics is coming soon\nLessons and practice for your grade, a formula sheet, a unit converter and a Konkur section.",
+    "soon.physics": "⚛️ Physics is coming soon\nLessons and practice for your grade, a formula sheet, a unit converter and an entrance-exam section.",
     "soon.ai": "🤖 The AI course is coming soon\nFour tracks, from 12–14-year-olds to university students: what AI is, how machines learn, how chatbots work and how to use AI honestly for study.",
     "soon.astronomy": "🔭 Astronomy is coming soon\nTonight's sky for your city, and lessons and quizzes about the Moon, the planets and the stars.",
-    "soon.chemistry": "🧪 Chemistry is coming soon\nLessons, practice with formulas and reactions, molar mass and a Konkur section.",
-    "soon.biology": "🧬 Biology is coming soon\nLessons and practice for your grade, from cells and genetics to the human body and ecology, and a Konkur section.",
-    "soon.konkur": "🎯 Konkur is coming soon\nMini mock tests with 4 choices and negative marking, chapter-by-chapter tests, your weak spots and a study plan.",
+    "soon.chemistry": "🧪 Chemistry is coming soon\nLessons, practice with formulas and reactions, molar mass and an entrance-exam section.",
+    "soon.biology": "🧬 Biology is coming soon\nLessons and practice for your grade, from cells and genetics to the human body and ecology, and an entrance-exam section.",
+    "soon.konkur": "🎯 Entrance exam prep is coming soon\nMini mock tests with 4 choices and negative marking, chapter-by-chapter tests, your weak spots and a study plan.",
     "soon.ask": "Want to know when it's ready?",
     "soon.saved": "✅ I'll tell you when it's ready.",
 
@@ -49,7 +49,7 @@ STRINGS = {
     "btn.continue_named": "▶️ Continue: {topic}",
     "btn.start_named": "▶️ Start: {topic}",
     "btn.practice_next": "▶️ Practice: {topic}",
-    "btn.konkur_course": "🎯 Konkur {course} 🔜",
+    "btn.konkur_course": "🎯 Entrance exam: {course} 🔜",
     "btn.back_course": "🔙 {course}",
     "btn.notify": "🔔 Notify me",
     "btn.back_settings": "🔙 Settings",
@@ -85,7 +85,7 @@ STRINGS = {
 
     # 🔒 Privacy (⚙️ Settings → 🔒 Privacy, /privacy) and 🗑 Delete my data (/deletemydata)
     "privacy.title": "🔒 Privacy · {bot}",
-    "privacy.stored": "What the bot saves about you, and why:\n• Your Telegram user id, and the chats you use the bot in, so it knows it's you\n• Your language, grade and settings\n• Your practice results and progress\n• Your questions to the tutor and its answers, so it remembers the conversation (⚙️ Settings → 🧹 Clear tutor memory deletes them)\n• How many tutor messages you send each day, for the daily limit and our usage numbers. After 🗑 Delete my data, only today's count stays until the end of the day, so the daily limit still works.\n• Your 💎 Premium picks, the courses and topics you tapped 🔔 Notify me for, and the link you found the bot through, if any\n• The days you used DarsAI (the bot or the app), for your 🔥 streak in the app and our usage numbers\n• If you test the DarsAI app: each time it opens, how long it takes to load and your kind of device (Android, iPhone or computer)",
+    "privacy.stored": "What the bot saves about you, and why:\n• Your Telegram user id, and the chats you use the bot in, so it knows it's you\n• Your language, grade and settings\n• Your practice results and progress, and which questions you saw lately, so they don't repeat\n• Your questions to the tutor and its answers, so it remembers the conversation (⚙️ Settings → 🧹 Clear tutor memory deletes them)\n• How many tutor messages you send each day, for the daily limit and our usage numbers. After 🗑 Delete my data, only today's count stays until the end of the day, so the daily limit still works.\n• Your 💎 Premium picks, the courses and topics you tapped 🔔 Notify me for, and the link you found the bot through, if any\n• The days you used DarsAI (the bot or the app), for your 🔥 streak in the app and our usage numbers\n• If you test the DarsAI app: each time it opens, how long it takes to load and your kind of device (Android, iPhone or computer)",
     "privacy.not_stored": "It doesn't save your name, username, phone number or photos.",
     "privacy.receivers": "Who else gets data:\n• Your questions to the tutor, with your recent conversation on that topic, go to {ai} (USA), which writes the answers. Without your name or Telegram id.\n• The bot runs on Render (server) and Neon (database) in Frankfurt, Germany. The server's logs can show your Telegram user id for a short time.",
     "privacy.backup_ai": "• When {ai} is busy or down, the same goes to {backup} (USA) instead.",
@@ -112,7 +112,7 @@ STRINGS = {
     # Mini App step 2: the frame (tabs), 🏠 Today, and messages. The bot's own words come with the data (app_views).
     "app.tab_today": "Today",
     "app.tab_courses": "Courses",
-    "app.tab_konkur": "Konkur",
+    "app.tab_konkur": "Exam prep",
     "app.tab_progress": "Progress",
     "app.tab_profile": "Profile",
     "app.hello": "Hi {name}!",
@@ -303,7 +303,7 @@ STRINGS = {
     "premium.free_now_unlimited": "For now, everything in the menu is free.",
     "premium.question": "What would you want most from Premium? Pick as many as you like:",
     "premium.thanks": "🙏 Thanks! Your picks are saved, and I'll let you know when Premium is ready. Tap a pick again to remove it.",
-    "premium.choice.konkur": "🎯 Konkur exam prep",
+    "premium.choice.konkur": "🎯 Entrance exam prep",
     "premium.choice.msgs": "🧑‍🏫 More tutor messages",
     "premium.choice.photo": "📷 Photo solving",
     "premium.choice.plan": "📊 Study plan and weekly report",
@@ -427,5 +427,7 @@ STRINGS = {
     "step.limit_small_denominator": "Close to that point the denominator is a tiny number with this sign:",
     "step.limit_sides": "From the two sides the function goes to different infinities, so the limit doesn't exist:",
     "step.angle_sum": "The angles of a triangle add up to this:",
+    "announce.topic_ready": "🔔 Practice is ready: {topic}\nYou asked me to tell you. It has practice questions now (easy, medium and hard), each with a step-by-step solution.",
+    "announce.topics_ready": "🔔 Practice is ready for topics you asked about:\n{topics}\n\nEach has practice questions now (easy, medium and hard), with a step-by-step solution for every question.",
     "demo.title": "🧪 Demo questions (admins only): one of each new question type, to try them before any grade uses them.",
 }

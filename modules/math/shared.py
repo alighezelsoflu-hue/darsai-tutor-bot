@@ -123,6 +123,26 @@ def default_grade(place: str) -> str:
 RECENT_LETTERS = {"first_try": "f", "second_try": "s", "missed": "m"}
 RECENT_KEPT = 5
 
+# The questions the student saw last in each topic (Mini App step 6c: no repeats), kept in darsai_mastery.seen:
+# each question's fingerprint (practice_flow.fingerprint, FINGERPRINT_LENGTH characters), oldest first, at most
+# SEEN_KEPT of them. Written when a question is shown (save_active_question) and when it ends (record_answer),
+# never creating a mastery row and never changing updated_at.
+SEEN_KEPT = 20
+FINGERPRINT_LENGTH = 8
+SEEN_CHARS = SEEN_KEPT * FINGERPRINT_LENGTH
+# What get_mastery gives for each topic (the same with or without a database).
+MASTERY_FIELDS = ("mastery", "correct", "wrong", "recent")
+
+
+def seen_list(seen: str) -> List[str]:
+    return [seen[i:i + FINGERPRINT_LENGTH] for i in range(0, len(seen or ""), FINGERPRINT_LENGTH)]
+
+
+def _with_seen(seen: str, fingerprint: str) -> str:
+    """seen with the fingerprint added as the newest, unless it is the newest already."""
+    seen = seen or ""
+    return seen if seen.endswith(fingerprint) else (seen + fingerprint)[-SEEN_CHARS:]
+
 # Mastery is how well a student knows a topic, from 0 to 1. It is the same in every chat.
 # A correct answer moves it a step towards the ceiling of the question's difficulty, so easy questions
 # alone can never reach 100%. A missed question takes away a share of it.
@@ -148,10 +168,13 @@ def recommended_difficulty(mastery: float) -> str:
     return "hard"
 
 
-def record_answer(user_id: int, level: str, topic: str, difficulty: str, outcome: str) -> Tuple[float, float]:
+def record_answer(user_id: int, level: str, topic: str, difficulty: str, outcome: str,
+                  fingerprint: Optional[str] = None) -> Tuple[float, float]:
     """Update the student's mastery of a topic after a practice question. Returns (before, after).
 
-    It also counts the answer in today's activity (for /stats), in the same transaction.
+    It also counts the answer in today's activity (for /stats), in the same transaction, and adds the question's
+    fingerprint to the ones the student saw (unless it is the newest already): the first question in a topic had no
+    row to be noted in when it was shown.
     """
     level = normalize_level(level)
     topic = normalize_topic(topic)
@@ -175,19 +198,25 @@ def record_answer(user_id: int, level: str, topic: str, difficulty: str, outcome
             cur.execute("""
                 UPDATE darsai_mastery
                 SET mastery=%s, correct_count=correct_count + %s, wrong_count=wrong_count + %s,
-                    recent=RIGHT(recent || %s, %s), updated_at=NOW()
+                    recent=RIGHT(recent || %s, %s), updated_at=NOW(),
+                    seen=CASE WHEN %s::text IS NULL OR RIGHT(seen, %s) = %s::text THEN seen
+                              ELSE RIGHT(seen || %s::text, %s) END
                 WHERE user_id=%s AND level=%s AND topic=%s
-            """, (after, correct, 1 - correct, RECENT_LETTERS[outcome], RECENT_KEPT) + key)
+            """, (after, correct, 1 - correct, RECENT_LETTERS[outcome], RECENT_KEPT,
+                  fingerprint, FINGERPRINT_LENGTH, fingerprint, fingerprint, SEEN_CHARS) + key)
             add_practice_answer(user_id, cur)
         return before, after
     add_practice_answer(user_id)
     with _FALLBACK_LOCK:
-        entry = MASTERY_FALLBACK.setdefault((user_id, level, topic), {"mastery": 0.0, "correct": 0, "wrong": 0, "recent": ""})
+        entry = MASTERY_FALLBACK.setdefault((user_id, level, topic),
+                                            {"mastery": 0.0, "correct": 0, "wrong": 0, "recent": "", "seen": ""})
         before = entry["mastery"]
         entry["mastery"] = next_mastery(before, difficulty, outcome)
         entry["correct"] += correct
         entry["wrong"] += 1 - correct
         entry["recent"] = (entry.get("recent", "") + RECENT_LETTERS[outcome])[-RECENT_KEPT:]
+        if fingerprint:
+            entry["seen"] = _with_seen(entry.get("seen", ""), fingerprint)
         # Most recently practised first, like the database query.
         MASTERY_FALLBACK[(user_id, level, topic)] = MASTERY_FALLBACK.pop((user_id, level, topic))
         return before, entry["mastery"]
@@ -209,8 +238,23 @@ def get_mastery(user_id: int) -> Dict[Tuple[str, str], Dict[str, float]]:
         return {(level, topic): {"mastery": float(m), "correct": c, "wrong": w, "recent": r}
                 for level, topic, m, c, w, r in rows}
     with _FALLBACK_LOCK:
-        entries = [(key, dict(value)) for key, value in MASTERY_FALLBACK.items() if key[0] == user_id]
+        entries = [(key, {field: value[field] for field in MASTERY_FIELDS})
+                   for key, value in MASTERY_FALLBACK.items() if key[0] == user_id]
     return {(level, topic): value for (_, level, topic), value in reversed(entries)}
+
+
+def topic_state(user_id: int, level: str, topic: str) -> Tuple[float, List[str]]:
+    """One topic's (mastery, the fingerprints of the questions seen last, oldest first): one row, for making the
+    next question. (0.0, []) when the student hasn't answered a question in it yet."""
+    key = (user_id, normalize_level(level), normalize_topic(topic))
+    if db_configured():
+        with connection() as conn, conn.cursor() as cur:
+            cur.execute("SELECT mastery, seen FROM darsai_mastery WHERE user_id=%s AND level=%s AND topic=%s", key)
+            row = cur.fetchone()
+        return (float(row[0]), seen_list(row[1])) if row else (0.0, [])
+    with _FALLBACK_LOCK:
+        entry = MASTERY_FALLBACK.get(key)
+        return (entry["mastery"], seen_list(entry.get("seen", ""))) if entry else (0.0, [])
 
 
 def progress_report(user_id: int) -> str:
@@ -230,8 +274,14 @@ def progress_report(user_id: int) -> str:
 def save_active_question(chat_id: int, user_id: int, question: Dict[str, object]) -> None:
     """Make this the practice question the student is working on in this chat, replacing any other.
 
+    A question with a fingerprint ("fp") is also noted as seen in its topic, in the same transaction: only the
+    seen column of an existing mastery row changes (not updated_at, the counts or recent), in one SQL step, so two
+    questions shown at the same moment (the chat and the app) are both kept.
+
     To change the question the student already has (e.g. count a try), use update_active_question.
     """
+    fingerprint = question.get("fp")
+    seen_key = (user_id, normalize_level(str(question.get("level", ""))), normalize_topic(str(question.get("topic", ""))))
     if db_configured():
         with connection() as conn, conn.cursor() as cur:
             cur.execute("""
@@ -240,10 +290,18 @@ def save_active_question(chat_id: int, user_id: int, question: Dict[str, object]
                 ON CONFLICT (chat_id, user_id)
                 DO UPDATE SET question=EXCLUDED.question, created_at=NOW();
             """, (chat_id, user_id, json.dumps(question)))
+            if fingerprint:
+                cur.execute("""
+                    UPDATE darsai_mastery SET seen = RIGHT(seen || %s::text, %s)
+                    WHERE user_id=%s AND level=%s AND topic=%s AND RIGHT(seen, %s) <> %s::text
+                """, (fingerprint, SEEN_CHARS) + seen_key + (FINGERPRINT_LENGTH, fingerprint))
         return
     # A JSON round trip, like the JSONB column: the caller's dict and the stored one never share lists.
     with _FALLBACK_LOCK:
         ACTIVE_QUESTION_FALLBACK[(chat_id, user_id)] = json.loads(json.dumps(question))
+        entry = MASTERY_FALLBACK.get(seen_key) if fingerprint else None
+        if entry is not None:  # an existing entry only, changed in place (its order is "most recently practised")
+            entry["seen"] = _with_seen(entry.get("seen", ""), fingerprint)
 
 
 def update_active_question(chat_id: int, user_id: int, question: Dict[str, object]) -> bool:

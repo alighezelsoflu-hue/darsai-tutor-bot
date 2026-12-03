@@ -107,7 +107,9 @@ def main() -> None:
 
     from main import init_databases, setup_bot_commands, setup_bot_descriptions, telegram_app
     from modules.ai import close_http_client, open_http_client
+    from modules import broadcast
     from modules.alerts import start_alerts, stop_alerts
+    from modules.ui.announce import CAMPAIGN as TOPIC_NOTICES
     from modules.ui.miniapp import bind as bind_miniapp, setup_menu_buttons
     from modules import metrics
     from modules.db import close_pool, db_configured
@@ -124,11 +126,13 @@ def main() -> None:
         if os.environ.get("MINIAPP_URL", "off") != "off":
             serve_miniapp_pages()
         await setup_menu_buttons(app.bot)
+        await broadcast.resume(app.bot, [TOPIC_NOTICES])  # an /announce confirmed before a restart
         storage = "PostgreSQL (LOCAL_DATABASE_URL)" if db_configured() else "in-memory (lost on exit)"
         logger.info("Polling as @%s. Storage: %s. Press Ctrl+C to stop.", app.bot.username, storage)
         logger.info("Started: %s.", metrics.describe())
 
     async def post_stop(app) -> None:
+        await broadcast.stop()  # what was claimed and never tried goes back in the queue
         await stop_alerts()  # alerts still being sent, while the bot can still send
 
     async def post_shutdown(app) -> None:

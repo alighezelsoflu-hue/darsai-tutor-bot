@@ -15,7 +15,8 @@ from telegram.ext import (
     filters,
 )
 
-from . import courses, groups, home, learn, limit, miniapp, practice, premium, privacy, progress, setup, tools, typed
+from . import (announce, courses, groups, home, learn, limit, miniapp, practice, premium, privacy, progress, setup, tools,
+               typed)
 from .core import CALLBACK_PREFIX, Screen, unpack
 
 Route = Callable[[Screen, List[str]], Awaitable[None]]
@@ -32,6 +33,7 @@ ROUTES: Dict[str, Route] = {
     "prem": premium.premium_route,
     "priv": privacy.privacy_route,
     "app": miniapp.app_route,
+    "ann": announce.announce_route,  # ann:go: an admin confirmed /announce (step 6b)
     # Math screens from before courses (buttons in older messages): the same as c:math:<screen>.
     "prac": practice.practice_route,
     "learn": learn.learn_route,
@@ -130,6 +132,7 @@ def register_ui_handlers(app: Application) -> None:
     app.add_handler(CommandHandler("deletemydata", privacy.delete_command))
     app.add_handler(CommandHandler("app", miniapp.app_command))
     app.add_handler(CommandHandler("demo", practice.demo_command))  # admins: the new question kinds (step 6)
+    app.add_handler(CommandHandler("announce", announce.announce_command))  # admins: «خبرم کن» → practice is ready
     app.add_handler(CallbackQueryHandler(callback_router, pattern=rf"^{CALLBACK_PREFIX}:"))
     app.add_handler(CallbackQueryHandler(old_button, pattern=OLD_BUTTON_PATTERN))
     app.add_handler(ChatMemberHandler(groups.bot_added, ChatMemberHandler.MY_CHAT_MEMBER))

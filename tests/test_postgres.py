@@ -9,6 +9,7 @@ created with `initdb -E UTF8 --locale=C` (the tests refuse a server that isn't U
 """
 
 import os
+import random
 import threading
 import time
 import unittest
@@ -23,6 +24,7 @@ import main
 from modules import activity, ai, db, input_mode, migrations, miniapp, notify, premium, privacy, stats, student
 from modules.db import connection
 from modules.i18n import t
+from modules.math import practice_flow as flow
 from modules.math import shared
 from modules.ui import home, router, setup, typed
 from tests.test_ui import STUDENT, TelegramMocks, button_update, run, text_update
@@ -106,7 +108,10 @@ class PostgresTests(TelegramMocks):
         self.assertIn("Database migration 3 applied: Mini App streak: darsai_daily_activity by student", logs.output[2])
         self.assertIn("Database migration 4 applied: Topics by grade: grade and stream, the last five answers, topic notices",
                       logs.output[3])
-        self.assertIn("Database schema version 4.", logs.output[-1])
+        self.assertIn("Database migration 5 applied: Topic announcements: queued, notified and the result per topic notice",
+                      logs.output[4])
+        self.assertIn("Database migration 6 applied: No repeats: the questions each student saw last per topic", logs.output[5])
+        self.assertIn("Database schema version 6.", logs.output[-1])
         with self.assertLogs("modules.migrations", "INFO") as logs:
             main.init_databases()
         self.assertEqual(len(logs.output), 1, "nothing to apply the second time")
@@ -115,7 +120,9 @@ class PostgresTests(TelegramMocks):
         self.assertEqual(execute("SELECT version, name FROM darsai_schema_version ORDER BY version"), [
             (1, "baseline: every table as of 2026-11-22"), (2, "Mini App reachability test: darsai_miniapp_ping"),
             (3, "Mini App streak: darsai_daily_activity by student"),
-            (4, "Topics by grade: grade and stream, the last five answers, topic notices")])
+            (4, "Topics by grade: grade and stream, the last five answers, topic notices"),
+            (5, "Topic announcements: queued, notified and the result per topic notice"),
+            (6, "No repeats: the questions each student saw last per topic")])
 
     def test_production_today_only_records_version_1(self):
         older_database()  # the schema production has now, without darsai_schema_version
@@ -126,7 +133,7 @@ class PostgresTests(TelegramMocks):
         activity.mark_active(3, source="insta")
         before = {table: execute(f"SELECT COUNT(*) FROM {table}") for table in self.tables()}
         main.init_databases()
-        self.assertEqual(migrations.schema_version(), 4)
+        self.assertEqual(migrations.schema_version(), 6)
         self.assertEqual(self.tables() - set(before), {"darsai_schema_version", "darsai_miniapp_ping", "darsai_topic_notify"})
         self.assertEqual({table: execute(f"SELECT COUNT(*) FROM {table}") for table in before}, before)
         self.assertEqual(student.get_student(2)["setup_done"], False, "still gets the setup questions")
@@ -267,7 +274,7 @@ class PostgresTests(TelegramMocks):
         execute("INSERT INTO darsai_schema_version (version, name) VALUES (99, 'from a newer deploy')")
         with self.assertLogs("modules.migrations", "WARNING") as logs:
             self.assertEqual(migrations.migrate(), 99)
-        self.assertIn("newer than this code knows (4)", logs.output[0])
+        self.assertIn(f"newer than this code knows ({migrations.LATEST_VERSION})", logs.output[0])
 
     # ---------------------------------------------------------------- storage
 
@@ -583,7 +590,7 @@ class PostgresTests(TelegramMocks):
         execute("INSERT INTO darsai_student (user_id, language, level, setup_done, keyboard_version) VALUES (1, 'fa', 'university', TRUE, 1)")
         execute("INSERT INTO darsai_mastery (user_id, level, topic, mastery, correct_count) VALUES (1, 'university', 'calculus', 0.3, 2)")
         main.init_databases()
-        self.assertEqual(migrations.schema_version(), 4)
+        self.assertEqual(migrations.schema_version(), 6)
         self.assertIn("darsai_topic_notify", self.tables())
         self.assertEqual(student.get_student(1), {"language": "fa", "level": "university", "setup_done": True,
                                                   "keyboard_version": 1, "grade": None, "stream": None})
@@ -634,6 +641,128 @@ class PostgresTests(TelegramMocks):
         privacy.delete_student(1)
         self.assertEqual(notify.topic_notices(1), set())
         self.assertEqual(notify.topic_notices(2), {"parabola"})
+
+    def test_migration_5_on_a_database_at_version_4(self):
+        """«خبرم کن» rows from before stay, not queued: nothing is sent until an admin confirms /announce."""
+        with patch.object(migrations, "MIGRATIONS", migrations.MIGRATIONS[:4]):
+            main.init_databases()
+        notify.add_topic_notice(1, "quadratics", "fa")
+        main.init_databases()
+        self.assertEqual(migrations.schema_version(), 6)
+        self.assertEqual(execute("SELECT language, queued_at, queued_by, notified_at, notify_result FROM darsai_topic_notify"),
+                         [("fa", None, None, None, None)])
+        self.assertEqual(notify.announcement_counts(["quadratics"]),
+                         {"ready": {"quadratics": 1}, "students": 1, "queued": 0, "later": 0})
+
+    def test_topic_announcements(self):
+        main.init_databases()
+        for user_id in (1, 2, 3, 4):
+            notify.add_topic_notice(user_id, "quadratics", "fa" if user_id % 2 else "en")
+        notify.add_topic_notice(1, "calculus", "en")
+        execute("UPDATE darsai_topic_notify SET created_at = created_at + interval '1 minute' WHERE user_id = 1 AND topic = 'calculus'")
+        notify.add_topic_notice(5, "parabola", "en")  # no practice yet
+        ready = ["calculus", "quadratics"]
+        self.assertEqual(notify.announcement_counts(ready),
+                         {"ready": {"calculus": 1, "quadratics": 4}, "students": 4, "queued": 0, "later": 1})
+        self.assertEqual(notify.claim_announcements(10), [], "nothing is sent before an admin confirms")
+        self.assertEqual(notify.queue_announcements(ready, admin_id=9), 5)
+        self.assertEqual(notify.queue_announcements(ready, admin_id=9), 0, "queued once")
+        self.assertEqual(notify.announcement_counts(ready), {"ready": {}, "students": 4, "queued": 5, "later": 1})
+        self.assertEqual(notify.announcement_admins(), [9])
+
+        # Two runs (or two instances) claiming at the same moment never take the same student, nor split one.
+        claimed, barrier = [], threading.Barrier(2)
+
+        def claim():
+            barrier.wait()
+            claimed.append(notify.claim_announcements(2))
+
+        threads = [threading.Thread(target=claim) for _ in range(2)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        notices = [notice for batch in claimed for notice in batch]
+        self.assertEqual(sorted(notices), [(1, "math", "en", ["calculus", "quadratics"]), (2, "math", "en", ["quadratics"]),
+                                           (3, "math", "fa", ["quadratics"]), (4, "math", "en", ["quadratics"])],
+                         "student 1's two topics in one message, in the language of their latest tap")
+        self.assertEqual(execute("SELECT COUNT(*) FROM darsai_topic_notify WHERE notify_result = 'sending' AND notified_at IS NOT NULL"), [(5,)])
+
+        notify.finish_announcement(1, "math", ["calculus", "quadratics"], notify.SENT)
+        notify.release_announcements([(2, "math", ["quadratics"]), (3, "math", ["quadratics"])])  # never tried
+        notify.release_announcements([(1, "math", ["calculus", "quadratics"])])  # sent: stays sent
+        self.assertEqual(notify.announcement_counts(ready)["queued"], 2)
+        self.assertEqual(notify.claim_announcements(10), [(2, "math", "en", ["quadratics"]), (3, "math", "fa", ["quadratics"])])
+        self.assertEqual(notify.claim_announcements(10), [])
+        self.assertEqual(execute("SELECT notify_result, COUNT(*) FROM darsai_topic_notify WHERE notify_result IS NOT NULL "
+                                 "GROUP BY 1 ORDER BY 1"), [("sending", 3), ("sent", 2)])
+        self.assertEqual(notify.announcement_admins(), [])
+        privacy.delete_student(1)
+        self.assertEqual(execute("SELECT COUNT(*) FROM darsai_topic_notify WHERE user_id = 1"), [(0,)])
+
+    def test_migration_6_on_a_database_at_version_5(self):
+        """Mastery from before keeps everything; the questions seen start empty."""
+        with patch.object(migrations, "MIGRATIONS", migrations.MIGRATIONS[:5]):
+            main.init_databases()
+        old_answer(1)  # by hand: today's record_answer needs the seen column
+        execute("UPDATE darsai_mastery SET recent = 'f'")
+        main.init_databases()
+        self.assertEqual(migrations.schema_version(), 6)
+        self.assertEqual(execute("SELECT correct_count, recent, seen FROM darsai_mastery"), [(1, "f", "")])
+        self.assertEqual(shared.topic_state(1, "high_school", "algebra")[1], [])
+
+    def test_questions_seen(self):
+        main.init_databases()
+        question = {"id": "q1", "level": "high_school", "topic": "algebra", "fp": "aaaaaaaa", "steps": []}
+        shared.save_active_question(1, 1, question)
+        self.assertEqual(execute("SELECT COUNT(*) FROM darsai_mastery"), [(0,)], "showing a question creates no row")
+        shared.record_answer(1, "high_school", "algebra", "easy", "first_try", "aaaaaaaa")  # the first answer notes it
+        shared.record_answer(1, "high_school", "quadratics", "easy", "missed")  # practised last
+        before = execute("SELECT topic, mastery, correct_count, wrong_count, recent, updated_at FROM darsai_mastery ORDER BY topic")
+        self.assertEqual(shared.topic_state(1, "high_school", "algebra"), (before[0][1], ["aaaaaaaa"]))
+
+        shared.save_active_question(1, 1, dict(question, id="q2", fp="bbbbbbbb"))
+        shared.save_active_question(1, 1, dict(question, id="q2", fp="bbbbbbbb"))  # the same one again: once
+        self.assertEqual(execute("SELECT seen FROM darsai_mastery WHERE topic = 'algebra'"), [("aaaaaaaabbbbbbbb",)])
+        self.assertEqual(execute("SELECT topic, mastery, correct_count, wrong_count, recent, updated_at FROM darsai_mastery ORDER BY topic"),
+                         before, "only seen changes: not updated_at (▶️ Continue's order), the counts or recent")
+        self.assertEqual(list(shared.get_mastery(1))[0], ("high_school", "quadratics"))
+        shared.record_answer(1, "high_school", "algebra", "easy", "first_try", "bbbbbbbb")  # answered: not doubled
+        shared.record_answer(1, "high_school", "algebra", "easy", "first_try", None)  # a question from before 6c
+        self.assertEqual(shared.topic_state(1, "high_school", "algebra")[1], ["aaaaaaaa", "bbbbbbbb"])
+
+        fps = [f"{n:08x}" for n in range(25)]
+        for n, fp in enumerate(fps):
+            shared.save_active_question(1, 1, dict(question, id=f"n{n}", fp=fp))
+        self.assertEqual(shared.topic_state(1, "high_school", "algebra")[1], fps[-shared.SEEN_KEPT:], "the newest 20")
+
+        # The chat and the app showing a question at the same moment: both are kept.
+        barrier = threading.Barrier(2)
+
+        def show(chat_id, fp):
+            barrier.wait()
+            shared.save_active_question(chat_id, 1, dict(question, id=fp, fp=fp))
+
+        threads = [threading.Thread(target=show, args=(chat_id, fp)) for chat_id, fp in ((1, "cccccccc"), (-1001, "dddddddd"))]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        self.assertEqual(set(shared.topic_state(1, "high_school", "algebra")[1][-2:]), {"cccccccc", "dddddddd"})
+        privacy.delete_student(1)
+        self.assertEqual(shared.topic_state(1, "high_school", "algebra"), (0.0, []))
+
+    def test_no_repeats_through_the_practice_flow(self):
+        main.init_databases()
+        shown = []
+        random.seed("no repeats on postgres")
+        for _ in range(40):
+            question = flow.make_question(1, "quadratics", "m")
+            self.assertNotIn(question["fp"], shown[-shared.SEEN_KEPT:])
+            shown.append(question["fp"])
+            flow.start(1, 1, question)
+            flow.finish(1, 1, question, flow.FIRST_TRY)
+        self.assertEqual(shared.topic_state(1, "high_school", "quadratics")[1], shown[-shared.SEEN_KEPT:])
 
 
 class NoDatabaseTests(unittest.TestCase):
