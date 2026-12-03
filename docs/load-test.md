@@ -184,3 +184,27 @@ mastery, the active question, the activity days, Premium picks, 🔔 Notify me, 
 once a day). A change (`POST /api/me/notify`) is the same plus its write: 5.8 ms, 10 calls. On Render with Neon
 each call adds a network round trip, so these calls are the cost to watch; fewer calls per request (one
 connection for all of them) is the cheap speed-up, as for the chat.
+
+## Mini App step 6c (no repeats), 2026-12-02
+
+Branch `app-6c-no-repeats` against develop `4e2e26e` (a copy of it as a git worktree), the same laptop, the normal
+load (`--students 200 --ramp 20 --think 5`), one run after the other, PostgreSQL 18 local. Step 6c touches every
+new practice question (the fingerprint, up to 10 draws, the questions-seen statement) and every answer
+(`record_answer` notes the fingerprint).
+
+| | develop, in memory | Step 6c, in memory | develop, PostgreSQL | Step 6c, PostgreSQL |
+|---|---|---|---|---|
+| 4,000 updates in | 195 s (20/s) | 197 s (20/s) | 191 s (21/s) | 186 s (22/s) |
+| practice: new question (median / 95th) | 125 / 128 ms | 126 / 129 ms | 135 / 141 ms | 135 / 141 ms |
+| practice: typed answer (median / 95th) | 126 / 188 ms | 127 / 191 ms | 133 / 198 ms | 133 / 198 ms |
+| Memory, peak | 108 MB | 107 MB | 107 MB | 107 MB |
+
+**Database calls per new question: 4 before and after** (and 5 per typed answer before and after). The
+questions-seen UPDATE runs in the transaction that saves the active question, and `make_question`'s one-row read
+(`topic_state`) replaces `get_mastery`'s read of every topic. So there is one more statement but no more
+connections; in the pinned modes (🔽 Easier, 🔼 Harder), which didn't read before, there is one more small read.
+Every other kind of update made the same calls as on develop.
+
+**CPU**: these runs weren't timed with `/usr/bin/time`. Measured on its own (5,000 questions in memory, each made,
+shown and answered, `time.process_time`), a practice question costs 0.061 ms of CPU against 0.047 ms on develop.
+That is +0.014 ms, the fingerprint's SHA-256 and JSON, next to about 5–8 ms of CPU per update.

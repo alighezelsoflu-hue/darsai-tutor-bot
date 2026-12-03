@@ -1133,7 +1133,7 @@ waitlist and the course notices can use it later.
   2 of them new: migration 5 on a version-4 database, and the queue, claim, finish and release SQL, with two claims
   at the same moment taking different students, each student whole (run 20 times: no deadlock, no split).
 
-### Enough questions and no repeats (the owner's rule, 2 December 2026; plan, waiting for the owner's OK)
+### Enough questions and no repeats (the owner's rule, 2 December 2026; approved: "yes all three")
 
 The owner: every topic must always have enough easy, medium and hard questions, and a student shouldn't get the same
 question again soon. Today, different questions in 30,000 draws (the owner's count):
@@ -1259,12 +1259,32 @@ practice question for every student and carries a migration; batch 1's topics th
 15 tests and the load test. Batch 1 grows by the changed live generators (quadratics, algebra, calculus), ± in the value
 checker, about 25 new texts in each language, the count test and the review page's table, and about 15 tests.
 
-**The owner's decisions** (recommendations first):
-1. Change algebra easy (widened) and quadratics hard in batch 1 too (recommended: both are under 200), with quadratics
-   hard and calculus hard going straight to Konkur level there (recommended: they change anyway), and precalculus's
-   hard in batch 2.
-2. No repeats as step 6c, its own small step before batch 1 (recommended), or inside batch 1.
+**The owner's decisions** (2 December 2026, through the review session: "yes all three", all as recommended):
+1. Algebra easy (widened) and quadratics hard change in batch 1 too, with quadratics hard and calculus hard going
+   straight to Konkur level there, and precalculus's hard in batch 2.
+2. No repeats is step 6c, its own small step before batch 1.
 3. The policy line above, in both languages.
+
+**Step 6c as built** (2 December 2026, branch `app-6c-no-repeats`, not committed), as planned in part 5:
+- `practice_flow.fingerprint` hashes the question's `kind`, `prompt`, `formula`, `figure`, `unit`, `format` and
+  `example`, and its options as a set. `fresh_question` makes up to `NEW_QUESTION_TRIES` (10) draws, and
+  `make_question` reads `shared.topic_state` (the topic's one row) in every mode instead of `get_mastery` (every row).
+- `save_active_question` notes a question that has `fp` with a second statement in its transaction.
+  `record_answer` adds `fp` in its UPDATE with a `CASE`, unless it is already the newest. `get_mastery` gives the same
+  four fields with or without a database (`MASTERY_FIELDS`).
+- Migration 6: `darsai_mastery.seen TEXT NOT NULL DEFAULT ''`.
+- The policy line and `docs/data-inventory.md` changed as planned.
+- Until batch 1, quadratics easy (15 questions) and calculus easy (18) have fewer than 20, so a repeat can't be
+  avoided there. The quiet fallback keeps the newest ones out, and a test checks that none of the last 5 comes back.
+  Batch 1 removes that exception.
+- Known gap, left on purpose (the review): a question is noted only in an existing mastery row. So if a student
+  skips every question in a topic before answering one, nothing is remembered until their first answer creates
+  the row.
+- **Load test** (`docs/load-test.md`): 4 database calls per new question before and after, and the same times. A
+  question costs +0.014 ms of CPU.
+- **Tests**: 544, with 9 new in `tests/test_no_repeats.py`. PostgreSQL has 30, 3 of them new: migration 6 on a
+  version-5 database; the seen SQL (no row created, nothing else changed, never doubled, the newest 20, and the chat
+  and the app at the same moment both kept, run 10 times); and 40 questions through the practice flow.
 
 ### Batch 1: 12th grade (حسابان ۲ and ریاضی ۳): 21 topics
 
